@@ -136,6 +136,11 @@ namespace video
 		actual value of pixels. */
 		virtual u32 getOcclusionQueryResult(scene::ISceneNode* node) const;
 
+#ifdef N64
+		//! draws the parts of a mesh buffer that are in view
+		virtual void drawMeshBuffer(const scene::IMeshBuffer* mb);
+#endif
+
 		//! draws a vertex primitive list
 		virtual void drawVertexPrimitiveList(const void* vertices, u32 vertexCount,
 				const void* indexList, u32 primitiveCount,
@@ -468,6 +473,10 @@ namespace video
 		core::stringw Name;
 		core::matrix4 Matrices[ETS_COUNT];
 		core::array<u8> ColorBuffer;
+#ifdef N64
+		//! set while drawing several runs of one buffer: colours converted
+		bool ColorBufferReady = false;
+#endif
 
 		//! enumeration for rendering modes such as 2d and 3d for minizing the switching of renderStates.
 		enum E_RENDER_MODE

@@ -60,16 +60,23 @@ def main():
             if t:
                 now = float(t.group(1))
             m = re.match(r'\[fault\] ([0-9a-f]{8})', line)
-            if not m or now < a.start:
+            found = [m.group(1)] if m else []
+            if not m:
+                # a profiler sample: where the code was, and who called it
+                m = re.match(r'\[(?:prof|othr)\] ([0-9a-f]{8}) ([0-9a-f]{8})',
+                             line)
+                found = [m.group(1), m.group(2)] if m else []
+            if now < a.start:
                 continue
-            i = bisect.bisect_right(addrs, int(m.group(1), 16)) - 1
-            if i < 0:
-                continue
-            _addr, kind, name = syms[i]
-            sect = ('.text.' if kind in 'tTwW' else '.rodata.') + name
-            if sect not in hits:
-                order.append(sect)
-            hits[sect] = hits.get(sect, 0) + 1
+            for hexaddr in found:
+                i = bisect.bisect_right(addrs, int(hexaddr, 16)) - 1
+                if i < 0:
+                    continue
+                _addr, kind, name = syms[i]
+                sect = ('.text.' if kind in 'tTwW' else '.rodata.') + name
+                if sect not in hits:
+                    order.append(sect)
+                hits[sect] = hits.get(sect, 0) + 1
 
     old = []
     if os.path.exists(a.out):

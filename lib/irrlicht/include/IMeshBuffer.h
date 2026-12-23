@@ -94,6 +94,13 @@ namespace scene
 		//! Recalculates the bounding box. Should be called if the mesh changed.
 		virtual void recalculateBoundingBox() = 0;
 
+#ifdef N64
+		//! N64: where the driver keeps the bounding boxes of consecutive
+		//! runs of triangles, to draw only the runs in view (static
+		//! buffers only, see COpenGLDriver::drawMeshBuffer). 0: none.
+		virtual core::array<core::aabbox3df>* getCullBoxes() const { return 0; }
+#endif
+
 		//! returns position of vertex i
 		virtual const core::vector3df& getPosition(u32 i) const = 0;
 

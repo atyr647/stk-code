@@ -36,6 +36,7 @@ from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import spm          # noqa: E402
+import n64_mesh_order  # noqa: E402
 import stk_scene    # noqa: E402
 
 # ----------------------------------------------------------------------------
@@ -473,6 +474,7 @@ class Pipeline:
     def write_mesh(self, src, mesh):
         dst = self.outpath(src)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
+        n64_mesh_order.order_mesh(mesh)
         with open(dst, "wb") as f:
             f.write(spm.dump(mesh))
 

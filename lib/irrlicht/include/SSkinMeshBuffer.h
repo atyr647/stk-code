@@ -404,6 +404,11 @@ struct SSkinMeshBuffer : public IMeshBuffer
 
 	core::aabbox3d<f32> BoundingBox;
 
+#ifdef N64
+	virtual core::array<core::aabbox3df>* getCullBoxes() const { return &CullBoxes; }
+	mutable core::array<core::aabbox3df> CullBoxes;
+#endif
+
 	// hardware mapping hint
 	E_HARDWARE_MAPPING MappingHint_Vertex:3;
 	E_HARDWARE_MAPPING MappingHint_Index:3;

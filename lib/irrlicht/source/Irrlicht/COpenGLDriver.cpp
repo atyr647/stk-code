@@ -1622,6 +1622,9 @@ void COpenGLDriver::drawVertexPrimitiveList(const void* vertices, u32 vertexCoun
 
 	CNullDriver::drawVertexPrimitiveList(vertices, vertexCount, indexList, primitiveCount, vType, pType, iType);
 
+#ifdef N64
+	if (!ColorBufferReady)
+#endif
 	if (vertices && !FeatureAvailable[IRR_ARB_vertex_array_bgra] && !FeatureAvailable[IRR_EXT_vertex_array_bgra])
 		getColorBuffer(vertices, vertexCount, vType);
 
@@ -1782,6 +1785,91 @@ void COpenGLDriver::drawVertexPrimitiveList(const void* vertices, u32 vertexCoun
 	glDisableClientState(GL_NORMAL_ARRAY);
 	glDisableClientState(GL_TEXTURE_COORD_ARRAY);
 }
+
+
+#ifdef N64
+} } // irr::video
+#include "SViewFrustum.h"
+namespace irr { namespace video {
+// A track is one mesh of up to tens of thousands of triangles. Its triangles
+// are sorted in space when the assets are converted
+// (n64/tools/n64_mesh_order.py), and here only the runs of N64_CULL_RUN
+// triangles whose bounding box is in the view frustum are drawn.
+static const u32 N64_CULL_RUN = 32;
+
+void COpenGLDriver::drawMeshBuffer(const scene::IMeshBuffer* mb)
+{
+	if (!mb)
+		return;
+	core::array<core::aabbox3df>* boxes = mb->getCullBoxes();
+	const u32 tris = mb->getIndexCount() / 3;
+	if (!boxes || tris < 2 * N64_CULL_RUN ||
+		mb->getPrimitiveType() != scene::EPT_TRIANGLES ||
+		mb->getIndexType() != EIT_16BIT ||
+		mb->getHardwareMappingHint_Vertex() != scene::EHM_NEVER)
+	{
+		CNullDriver::drawMeshBuffer(mb);
+		return;
+	}
+	const u16* idx = mb->getIndices();
+	const u32 runs = (tris + N64_CULL_RUN - 1) / N64_CULL_RUN;
+	if (boxes->size() != runs)
+	{
+		boxes->set_used(runs);
+		for (u32 r = 0; r < runs; r++)
+		{
+			const u32 end = core::min_((r + 1) * N64_CULL_RUN, tris) * 3;
+			u32 i = r * N64_CULL_RUN * 3;
+			core::aabbox3df box(mb->getPosition(idx[i]));
+			for (i++; i < end; i++)
+				box.addInternalPoint(mb->getPosition(idx[i]));
+			(*boxes)[r] = box;
+		}
+	}
+	// the frustum in the buffer's own coordinates
+	scene::SViewFrustum f(Matrices[ETS_PROJECTION] * Matrices[ETS_VIEW] *
+		Matrices[ETS_WORLD]);
+	u32 first = 0;
+	bool open = false;
+	for (u32 r = 0; r <= runs; r++)
+	{
+		bool visible = r < runs;
+		if (visible)
+		{
+			const core::aabbox3df& b = (*boxes)[r];
+			for (u32 p = 0; p < scene::SViewFrustum::VF_PLANE_COUNT; p++)
+			{
+				// the corner furthest along the plane's inward side
+				const core::plane3df& pl = f.planes[p];
+				const core::vector3df corner(
+					pl.Normal.X < 0 ? b.MaxEdge.X : b.MinEdge.X,
+					pl.Normal.Y < 0 ? b.MaxEdge.Y : b.MinEdge.Y,
+					pl.Normal.Z < 0 ? b.MaxEdge.Z : b.MinEdge.Z);
+				if (pl.Normal.dotProduct(corner) + pl.D > 0)
+				{
+					visible = false;
+					break;
+				}
+			}
+		}
+		if (visible && !open)
+		{
+			first = r;
+			open = true;
+		}
+		else if (!visible && open)
+		{
+			const u32 end = core::min_(r * N64_CULL_RUN, tris);
+			drawVertexPrimitiveList(mb->getVertices(), mb->getVertexCount(),
+				idx + first * N64_CULL_RUN * 3, end - first * N64_CULL_RUN,
+				mb->getVertexType(), scene::EPT_TRIANGLES, EIT_16BIT);
+			ColorBufferReady = true;
+			open = false;
+		}
+	}
+	ColorBufferReady = false;
+}
+#endif
 
 
 void COpenGLDriver::getColorBuffer(const void* vertices, u32 vertexCount, E_VERTEX_TYPE vType)
