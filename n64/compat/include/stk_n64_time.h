@@ -13,6 +13,7 @@ enum
     N64T_OBJECTS,
     N64T_PROJECTILES,
     N64T_GRAPHICS,      // World::updateGraphics
+    N64T_TRACK,         // World::updateTrack
     N64T_COUNT
 };
 extern unsigned stk_n64_time[N64T_COUNT];   // CPU counter ticks

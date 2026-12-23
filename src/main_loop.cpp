@@ -463,7 +463,7 @@ void MainLoop::run()
                 // 46875 counter ticks in a millisecond
                 static const char* const names[N64T_COUNT] = { "draw",
                     "steps", "karts", "physics", "objects", "projectiles",
-                    "graphics update" };
+                    "graphics update", "track" };
                 for (int i = 0; i < N64T_COUNT; i++)
                 {
                     Log::info("MainLoop", "time %s: %u ms in %u calls",

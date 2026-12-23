@@ -902,7 +902,6 @@ void World::resetAllKarts()
     }
     for(int i=0; i<stk_config->getPhysicsFPS(); i++)
     {
-        STK_N64_TIME(N64T_PHYSICS);
         Physics::get()->update();
     }
 
@@ -1245,6 +1244,7 @@ void World::update(int ticks)
     {
         // Physics update only ever does 1 tick at once
         // Note that world update isn't really supposed to do more than one either
+        STK_N64_TIME(N64T_PHYSICS);
         Physics::get()->update();
     }
     PROFILER_POP_CPU_MARKER();
@@ -1276,6 +1276,7 @@ void World::update(int ticks)
  */
 void World::updateTrack(int ticks)
 {
+    STK_N64_TIME(N64T_TRACK);
     Track::getCurrentTrack()->update(ticks);
 }   // update Track
 
