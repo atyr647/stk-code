@@ -83,6 +83,16 @@ extern "C" {
 }
 #endif
 
+#ifdef N64
+#include "stk_n64_time.h"
+#else
+#define STK_N64_TIME(slot)
+#endif
+#if defined(N64) && defined(STK_N64_LOG_HEAP)
+unsigned stk_n64_time[N64T_COUNT];
+unsigned stk_n64_calls[N64T_COUNT];
+#endif
+
 #ifdef STK_N64_PROFILE
 extern "C" void stk_n64_profile_gui(void);
 #endif
@@ -450,6 +460,17 @@ void MainLoop::run()
                           frames, (unsigned)(f - faults), pm - pager_ms,
                           am - al_ms, stk_n64_al_plays);
                 pager_ms = pm; al_ms = am;
+                // 46875 counter ticks in a millisecond
+                static const char* const names[N64T_COUNT] = { "draw",
+                    "steps", "karts", "physics", "objects", "projectiles",
+                    "graphics update" };
+                for (int i = 0; i < N64T_COUNT; i++)
+                {
+                    Log::info("MainLoop", "time %s: %u ms in %u calls",
+                              names[i], stk_n64_time[i] / 46875,
+                              stk_n64_calls[i]);
+                    stk_n64_time[i] = stk_n64_calls[i] = 0;
+                }
 #else
                 Log::info("MainLoop", "%d frames in 10 s, %u page faults",
                           frames, (unsigned)(f - faults));
@@ -613,7 +634,10 @@ void MainLoop::run()
 
                 // Render the previous frame, and also handle all user input.
                 PROFILER_PUSH_CPU_MARKER("IrrDriver update", 0x00, 0x00, 0x7F);
-                irr_driver->update(frame_duration);
+                {
+                    STK_N64_TIME(N64T_DRAW);
+                    irr_driver->update(frame_duration);
+                }
                 PROFILER_POP_CPU_MARKER();
 
                 PROFILER_PUSH_CPU_MARKER("Input/GUI", 0x7F, 0x00, 0x00);
@@ -684,6 +708,7 @@ void MainLoop::run()
                 PROFILER_PUSH_CPU_MARKER("Update race", 0, 255, 255);
                 if (World::getWorld())
                 {
+                    STK_N64_TIME(N64T_STEP);
                     updateRace(1, fast_forward);
                 }
                 PROFILER_POP_CPU_MARKER();

@@ -18,6 +18,12 @@
 
 #include "modes/world.hpp"
 
+#ifdef N64
+#include "stk_n64_time.h"
+#else
+#define STK_N64_TIME(slot)
+#endif
+
 #include "audio/music_manager.hpp"
 #include "audio/sfx_base.hpp"
 #include "audio/sfx_manager.hpp"
@@ -896,6 +902,7 @@ void World::resetAllKarts()
     }
     for(int i=0; i<stk_config->getPhysicsFPS(); i++)
     {
+        STK_N64_TIME(N64T_PHYSICS);
         Physics::get()->update();
     }
 
@@ -1113,6 +1120,7 @@ void World::scheduleTutorial()
  */
 void World::updateGraphics(float dt)
 {
+    STK_N64_TIME(N64T_GRAPHICS);
     if (auto cl = LobbyProtocol::get<ClientLobby>())
     {
         // Reset all smooth network body of rewinders so the rubber band effect
@@ -1193,10 +1201,16 @@ void World::update(int ticks)
     PROFILER_POP_CPU_MARKER();
 
     PROFILER_PUSH_CPU_MARKER("- World::update (Track object manager)", 0x20, 0x7F, 0x40);
-    Track::getCurrentTrack()->getTrackObjectManager()->update(stk_config->ticks2Time(ticks));
+    {
+        STK_N64_TIME(N64T_OBJECTS);
+        Track::getCurrentTrack()->getTrackObjectManager()->update(stk_config->ticks2Time(ticks));
+    }
     PROFILER_POP_CPU_MARKER();
 
     PROFILER_PUSH_CPU_MARKER("- World::update (Kart::update)", 0x40, 0x7F, 0x00);
+#if defined(N64) && defined(STK_N64_LOG_HEAP)
+    const unsigned n64_karts_start = StkN64Timer::now();
+#endif
 
     // Update all the karts. This in turn will also update the controller,
     // which causes all AI steering commands set. So in the following
@@ -1212,11 +1226,18 @@ void World::update(int ticks)
         if (isStartPhase())
             m_karts[i]->makeKartRest();
     }
+#if defined(N64) && defined(STK_N64_LOG_HEAP)
+    stk_n64_time[N64T_KARTS] += StkN64Timer::now() - n64_karts_start;
+    stk_n64_calls[N64T_KARTS]++;
+#endif
     PROFILER_POP_CPU_MARKER();
     if(RaceManager::get()->isRecordingRace()) ReplayRecorder::get()->update(ticks);
 
     PROFILER_PUSH_CPU_MARKER("- World::update (projectiles)", 0xa0, 0x7F, 0x00);
-    ProjectileManager::get()->update(ticks);
+    {
+        STK_N64_TIME(N64T_PROJECTILES);
+        ProjectileManager::get()->update(ticks);
+    }
     PROFILER_POP_CPU_MARKER();
 
     PROFILER_PUSH_CPU_MARKER("- World::update (physics)", 0xa0, 0x7F, 0x00);

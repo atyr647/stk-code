@@ -18,7 +18,8 @@ foreach(opt STK_N64_SCREEN_LOG STK_N64_CONSOLE STK_N64_LOG_HEAP STK_N64_LOG_DMA 
 endforeach()
 foreach(opt STK_N64_LOG_HEAP STK_N64_PROFILE)
     if(${opt})
-        set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/main_loop.cpp APPEND
+        set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/main_loop.cpp
+            ${PROJECT_SOURCE_DIR}/src/modes/world.cpp APPEND
             PROPERTY COMPILE_DEFINITIONS ${opt}=1)
     endif()
 endforeach()
