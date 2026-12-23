@@ -70,9 +70,13 @@ static void pad_push(int kind, int port, int index, int value)
     }
 }
 
+/* n64_diag.cpp, profiling builds only */
+__attribute__((weak)) void stk_n64_profile_sample(void) {}
+
 static void pad_vblank(void *arg)
 {
     (void)arg;
+    stk_n64_profile_sample();
     joypad_poll();
     int index = 0;
     for (int p = 0; p < JOYPAD_PORT_COUNT; p++)

@@ -388,13 +388,19 @@ namespace
     }
 }
 
+// Called every vertical blank (pad_n64.c), in interrupt context: the sampling
+// clock. (A timer interrupt stopped firing for good after a long log write.)
+extern "C" void stk_n64_profile_sample(void)
+{
+    profile_tick(0);
+}
+
 extern "C" void stk_n64_profile_gui(void)
 {
     g_last_gui = TICKS_READ();
     if (!g_gui_seen)
     {
         g_gui_seen = true;
-        new_timer(TICKS_FROM_MS(2), TF_CONTINUOUS, profile_tick);
     }
 }
 #endif

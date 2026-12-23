@@ -3,7 +3,7 @@
 
     n64/tools/n64_profile.py ELF LOG [--top N] [--chains FUNCTION]
 
-The ROM logs one "[prof] pc ra addr..." line per 2 ms of N64 time (see
+The ROM logs one "[prof] pc ra addr..." line per screen refresh (1/60 s) (see
 n64/compat/src/n64_diag.cpp): the interrupted PC, its RA, and the return
 addresses found on the interrupted stack. Return addresses are only
 candidates (stale stack slots look the same), so "inclusive" figures are an
@@ -91,7 +91,7 @@ def report(title, samples, total):
             print('%5.1f%%  %s' % (100.0 * c / total, k[:220]))
 
 
-print('%d samples (%.1f s of N64 time)' % (n, n * 0.002))
+print('%d samples (%.1f s of N64 time)' % (n, n / 60.0))
 report('main thread running', samples, n)
 if others:
     report('other threads running (idle included)', others, n)
