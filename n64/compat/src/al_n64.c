@@ -449,7 +449,9 @@ void alSourcei(ALuint id, ALenum p, ALint v)
     else if (p == AL_LOOPING)
     {
         s->looping = v != 0;
-        if (s->ch >= 0)
+        /* a channel whose sound has ended cannot be set looping (the
+         * mixer asserts) */
+        if (s->ch >= 0 && mixer_ch_playing(s->ch))
             mixer_ch_set_loop(s->ch, s->looping);
     }
     else if (p == AL_SOURCE_RELATIVE)
