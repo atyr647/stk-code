@@ -1,0 +1,171 @@
+diff -ru a/src/GL/gl_constants.h b/src/GL/gl_constants.h
+--- a/src/GL/gl_constants.h	2026-12-23 20:11:41.578494504 +0000
++++ b/src/GL/gl_constants.h	2026-12-23 20:11:41.626549063 +0000
+@@ -14,6 +14,7 @@
+ #define MATRIX_PALETTE_SIZE   32
+ 
+ #define VERTEX_CACHE_SIZE     32
++#define VERTEX_CACHE_HINTS    256
+ 
+ #define CLIPPING_PLANE_COUNT  6
+ #define CLIPPING_CACHE_SIZE   9
+diff -ru a/src/GL/gl_internal.h b/src/GL/gl_internal.h
+--- a/src/GL/gl_internal.h	2026-12-23 20:11:41.578516253 +0000
++++ b/src/GL/gl_internal.h	2026-12-23 20:11:41.626564488 +0000
+@@ -477,6 +477,8 @@
+     uint32_t vertex_cache_ids[VERTEX_CACHE_SIZE];
+     uint32_t lru_age_table[VERTEX_CACHE_SIZE];
+     uint32_t lru_next_age;
++    uint8_t vertex_cache_hint[VERTEX_CACHE_HINTS];
++    uint8_t vertex_cache_recent[3];
+ 
+     gl_vtx_t *primitive_vertices[3];
+ 
+diff -ru a/src/GL/primitive.c b/src/GL/primitive.c
+--- a/src/GL/primitive.c	2026-12-23 20:11:41.578704033 +0000
++++ b/src/GL/primitive.c	2026-12-23 20:11:41.626775071 +0000
+@@ -253,34 +253,38 @@
+ {
+     memset(state->vertex_cache_ids, 0, sizeof(state->vertex_cache_ids));
+     memset(state->lru_age_table, 0, sizeof(state->lru_age_table));
+-    state->lru_next_age = 1;
++    memset(state->vertex_cache_recent, 0xFF, sizeof(state->vertex_cache_recent));
++    state->lru_next_age = 0;
+ }
+ 
++// STK: the cache is first-in first-out instead of least-recently-used, and a
++// vertex is found through a table indexed by its id instead of a search:
++// both were a scan of all the slots for every index drawn, a quarter of a
++// race's CPU time. lru_age_table marks the locked slot, lru_next_age is the
++// next slot to replace; the three slots used last are skipped (the vertices
++// of the primitive being assembled).
+ bool gl_check_vertex_cache(uint32_t id, uint8_t *cache_index, bool lock)
+ {
+-    const uint32_t INFINITE_AGE = 0xFFFFFFFF; // infinitely recent
+-
+-    bool miss = true;
+-
+-    uint32_t min_age = INFINITE_AGE;
+-    for (uint8_t ci = 0; ci < VERTEX_CACHE_SIZE; ci++)
+-    {
+-        if (state->vertex_cache_ids[ci] == id) {
+-            miss = false;
+-            *cache_index = ci;
+-            break;
+-        }
+-
+-        if (state->lru_age_table[ci] < min_age) {
+-            min_age = state->lru_age_table[ci];
+-            *cache_index = ci;
+-        }
++    uint8_t *hint = &state->vertex_cache_hint[id & (VERTEX_CACHE_HINTS - 1)];
++    uint8_t ci = *hint & (VERTEX_CACHE_SIZE - 1);
++    uint8_t *recent = state->vertex_cache_recent;
++    bool miss = state->vertex_cache_ids[ci] != id;
++
++    if (miss) {
++        ci = state->lru_next_age;
++        while (state->lru_age_table[ci] || ci == recent[0] || ci == recent[1] || ci == recent[2])
++            ci = (ci + 1) & (VERTEX_CACHE_SIZE - 1);
++        state->lru_next_age = (ci + 1) & (VERTEX_CACHE_SIZE - 1);
++        state->vertex_cache_ids[ci] = id;
++        *hint = ci;
+     }
+-
+-    uint32_t age = lock ? INFINITE_AGE : state->lru_next_age++;
+-    state->lru_age_table[*cache_index] = age;
+-    state->vertex_cache_ids[*cache_index] = id;
+-
++    if (lock) state->lru_age_table[ci] = 1;
++    if (recent[0] != ci) {
++        recent[2] = recent[1];
++        recent[1] = recent[0];
++        recent[0] = ci;
++    }
++    *cache_index = ci;
+     return miss;
+ }
+ 
+diff -ru a/src/GL/rsp_pipeline.c b/src/GL/rsp_pipeline.c
+--- a/src/GL/rsp_pipeline.c	2026-12-23 20:11:41.578872173 +0000
++++ b/src/GL/rsp_pipeline.c	2026-12-23 20:11:41.626928075 +0000
+@@ -554,12 +554,79 @@
+     load_last_attributes(state->array_object->arrays, first + count - 1);
+ }
+ 
++// STK: the usual case, done in one piece. Indexed triangles with 16-bit
++// indices, from arrays of float positions, byte colours, float texture
++// coordinates and float normals (what Irrlicht draws every mesh with). The
++// general path below goes through four function pointers and a byte stream
++// for each vertex, and three more calls for each index. This writes exactly
++// the same commands.
++extern uint32_t read_index_16(const uint16_t *src, uint32_t i);
++extern bool gl_check_vertex_cache(uint32_t id, uint8_t *cache_index, bool lock);
++
++static bool stk_fast_arrays(const gl_array_t *a, uint32_t count, read_index_func read_index)
++{
++    #define STK_ALIGNED(arr) ((((uint32_t)(arr).final_pointer | (arr).final_stride) & 3) == 0)
++    return read_index == (read_index_func)read_index_16
++        && state->primitive_mode == GL_TRIANGLES && count % 3 == 0
++        && state->prim_progress == 0 && !state->lock_next_vertex
++        && vtx_cmd_size == 28
++        && a[ATTRIB_VERTEX].size == 3 && a[ATTRIB_VERTEX].type == GL_FLOAT
++        && STK_ALIGNED(a[ATTRIB_VERTEX])
++        && a[ATTRIB_COLOR].enabled && a[ATTRIB_COLOR].size == 4
++        && a[ATTRIB_COLOR].type == GL_UNSIGNED_BYTE
++        && a[ATTRIB_TEXCOORD].enabled && a[ATTRIB_TEXCOORD].size == 2
++        && a[ATTRIB_TEXCOORD].type == GL_FLOAT && STK_ALIGNED(a[ATTRIB_TEXCOORD])
++        && a[ATTRIB_NORMAL].enabled && a[ATTRIB_NORMAL].size == 3
++        && a[ATTRIB_NORMAL].type == GL_FLOAT && STK_ALIGNED(a[ATTRIB_NORMAL])
++        && !a[ATTRIB_MTX_INDEX].enabled;
++    #undef STK_ALIGNED
++}
++
++static inline uint32_t stk_fast_vertex(const gl_array_t *a, uint32_t index)
++{
++    uint8_t ci;
++    if (!gl_check_vertex_cache(index + 1, &ci, false))
++        return ci;
++
++    const float *v = gl_get_attrib_element(&a[ATTRIB_VERTEX], index);
++    const uint8_t *c = gl_get_attrib_element(&a[ATTRIB_COLOR], index);
++    const float *t = gl_get_attrib_element(&a[ATTRIB_TEXCOORD], index);
++    const float *n = gl_get_attrib_element(&a[ATTRIB_NORMAL], index);
++    #define STK_VTX(f) ((uint32_t)(int32_t)((f) * (1<<VTX_SHIFT)) & 0xFFFF)
++    #define STK_TEX(f) ((uint32_t)(int32_t)((f) * (1<<TEX_SHIFT)) & 0xFFFF)
++    #define STK_NRM(f) ((uint32_t)(int32_t)((f) * 0x7F) & 0xFF)
++    rspq_write_t w = rspq_write_begin(glp_overlay_id, GLP_CMD_SET_PRIM_VTX, 7);
++    rspq_write_arg(&w, ci * PRIM_VTX_SIZE);
++    rspq_write_arg(&w, STK_VTX(v[0]) << 16 | STK_VTX(v[1]));
++    rspq_write_arg(&w, STK_VTX(v[2]) << 16 | (uint32_t)c[0] << 7);
++    rspq_write_arg(&w, (uint32_t)c[1] << 23 | (uint32_t)c[2] << 7);
++    rspq_write_arg(&w, (uint32_t)c[3] << 23 | STK_TEX(t[0]));
++    rspq_write_arg(&w, STK_TEX(t[1]) << 16 | STK_NRM(n[0]) << 8 | STK_NRM(n[1]));
++    rspq_write_arg(&w, STK_NRM(n[2]) << 24);
++    rspq_write_end(&w);
++    #undef STK_VTX
++    #undef STK_TEX
++    #undef STK_NRM
++    return ci;
++}
++
+ static void gl_rsp_draw_elements(uint32_t count, const void* indices, read_index_func read_index)
+ {
+     gl_fill_all_attrib_defaults(state->array_object->arrays);
+ 
+     if (state->array_object->arrays[ATTRIB_VERTEX].enabled) {
+         gl_prepare_vtx_cmd(state->array_object->arrays);
++        if (stk_fast_arrays(state->array_object->arrays, count, read_index)) {
++            const gl_array_t *a = state->array_object->arrays;
++            const uint16_t *idx = indices;
++            for (const uint16_t *end = idx + count; idx < end; idx += 3)
++            {
++                uint32_t i0 = stk_fast_vertex(a, idx[0]);
++                uint32_t i1 = stk_fast_vertex(a, idx[1]);
++                uint32_t i2 = stk_fast_vertex(a, idx[2]);
++                glpipe_draw_triangle(i0, i1, i2);
++            }
++        } else
+         for (uint32_t i = 0; i < count; i++)
+         {
+             uint32_t index = read_index(indices, i);
