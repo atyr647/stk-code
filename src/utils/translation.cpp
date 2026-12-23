@@ -114,6 +114,7 @@ const LanguageList* Translations::getLanguageList() const
 }
 #endif
 
+#ifndef SERVER_ONLY
 // ----------------------------------------------------------------------------
 /** Reads thaidict.txt (used to find line breaks in Thai text) into g_thai_dict.
  */
@@ -162,6 +163,7 @@ static void loadThaiDictionary()
         Log::error("translation", "%s", e.what());
     }
 }   // loadThaiDictionary
+#endif
 
 // ----------------------------------------------------------------------------
 /** Reads country_names.tsv into the localized country name map: every
