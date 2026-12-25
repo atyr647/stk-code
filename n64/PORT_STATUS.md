@@ -9,7 +9,7 @@ switchable back on; tested in ares using the build scripts from
 | Area | State |
 |---|---|
 | Toolchain, ares | Built with Pak's `tools/build_n64_toolchain.sh` and `tools/build_ares.sh` (GCC 16.2.0, ares with the N64 core) |
-| libdragon | `preview` branch, pinned ([build_libdragon.sh](build_libdragon.sh)). Pak pins `trunk`, which has no kernel threads or OpenGL. Two patches ([patches/](patches/)): a thread start-up race that could hang the ROM in an endless exception loop, and file sizes in directory walks. |
+| libdragon | `preview` branch, pinned ([build_libdragon.sh](build_libdragon.sh)). Pak pins `trunk`, which has no kernel threads or OpenGL. Patches ([patches/](patches/)) include a thread start-up race that could hang the ROM in an endless exception loop, file sizes in directory walks, and floating-point registers corrupted when an interrupt switched threads. |
 | STK on libdragon | Headless `SERVER_ONLY` build. **In ares, a complete 4-kart Lighthouse race runs to the finish** (STK's real `main()`, 3 AI karts plus the profiling kart, every lap) and shuts down cleanly. 22 s from boot to the race; peak heap 2,661 KB of 2,895 KB. |
 | Blocker | **CPU speed.** The race logic alone runs at 19 frames/s, about 3x slower than real time (see [Performance](#performance)). |
 | Assets | Every stock track, kart, texture and sound is converted ([tools/stk_n64_assets.py](tools/stk_n64_assets.py)). **All 21 race tracks validated as faithful.** |
@@ -197,6 +197,19 @@ objects failed to load with `std::bad_alloc` although 492 KB were free in
 total. Every test run is checked for `bad_alloc` as well as for speed.
 
 ## Performance
+
+Latest (ares, 4 karts, frames per 10 s; not tested on hardware):
+Snow Peak 23, Lighthouse 14, Zen Garden 12. Since the figures of about
+13 / 9 / 10:
+
+- Physics runs at 60 steps a second in the cartridge (`make_rom.sh`,
+  `STK_N64_PHYSICS_FPS=120` for stock, which online play needs). Checked
+  headless over 21 tracks, 6 seeds, 4 AI karts: lap times differ by 0.7% on
+  average, in no consistent direction. Not yet judged by a person playing.
+- Short collision rays use a grid over the track (same hits, checked by the
+  collision exporter): a physics step went from 43 ms to 26 ms.
+- The code pager's pool grows into the memory a loaded track leaves free:
+  Snow Peak no longer reads code from the cartridge while racing.
 
 Measured in ares on a seeded 4-kart Lighthouse race (`n64/runs/`), headless
 (no rendering, sound or input):
