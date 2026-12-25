@@ -1,0 +1,24 @@
+diff --git a/src/inthandler.S b/src/inthandler.S
+index 439983f7d..f29beef51 100644
+--- a/src/inthandler.S
++++ b/src/inthandler.S
+@@ -301,11 +301,19 @@ notcart:
+ 
+ thread_schedule_from_interrupt:
+ 	# Save full exception context in preparation for stack switching
++	# If a handler used the FPU, the nested exception above already saved the
++	# interrupted thread's registers into this frame and left COP1 enabled.
++	# Saving again would overwrite them with the handler's leftovers, and the
++	# thread would later resume with wrong floating point values.
+ 	mfc0 t0, C0_SR
++	and t1, t0, SR_CU1
++	bnez t1, 1f
++	nop
+ 	or t0, SR_CU1
+ 	mtc0 t0, C0_SR
+ 	jal save_fpu_regs
+ 	move a0, sp
++1:
+ 	jal finalize_exception_frame
+ 	nop
+ 
