@@ -755,18 +755,7 @@ btVector3 TriangleMesh::getInterpolatedNormal(unsigned int index,
     }
 #endif
 
-    const btVector3 normal = s*n1 + t*n2 + w*n3;
-    // A flat (zero-area) or sliver triangle divides by almost nothing above.
-    // Callers normalise the result, and a NaN here became the kart's
-    // velocity. (NaN fails both comparisons.)
-    const btScalar length2 = normal.length2();
-    if (!(length2 > 1e-6f && length2 < 1e6f))
-    {
-        Log::warn("TriangleMesh", "No smooth normal for triangle %u "
-                  "(area term %g, s %g, t %g).", index, p1p2p3, s, t);
-        return n1;
-    }
-    return normal;
+    return s*n1 + t*n2 + w*n3;
 }   // getInterpolatedNormal
 
 // ----------------------------------------------------------------------------
