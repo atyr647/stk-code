@@ -199,7 +199,7 @@ total. Every test run is checked for `bad_alloc` as well as for speed.
 ## Performance
 
 Latest (ares, 4 karts, frames per 10 s; not tested on hardware):
-Snow Peak 23, Lighthouse 14, Zen Garden 12. Since the figures of about
+Snow Peak 25, Lighthouse 14, Zen Garden 12. Since the figures of about
 13 / 9 / 10:
 
 - Physics runs at 60 steps a second in the cartridge (`make_rom.sh`,
@@ -210,6 +210,13 @@ Snow Peak 23, Lighthouse 14, Zen Garden 12. Since the figures of about
   collision exporter): a physics step went from 43 ms to 26 ms.
 - The code pager's pool grows into the memory a loaded track leaves free:
   Snow Peak no longer reads code from the cartridge while racing.
+- A black text border is one quad per character instead of 16 (about
+  15-25 ms a frame on Snow Peak, little visible elsewhere).
+
+Where a Snow Peak frame's drawing goes (about 270 ms before the text change):
+track and karts 150 ms, race overlay 56 ms (most of it text), scene update
+and registration 23 ms, transparent objects 12 ms, sky 6 ms. The 3D renderer
+is what limits speed; the sky and HUD are not.
 
 Measured in ares on a seeded 4-kart Lighthouse race (`n64/runs/`), headless
 (no rendering, sound or input):
