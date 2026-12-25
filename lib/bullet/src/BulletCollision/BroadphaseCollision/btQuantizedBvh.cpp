@@ -768,6 +768,159 @@ void	btQuantizedBvh::walkStacklessQuantizedTreeAgainstRay(btNodeOverlapCallback*
 
 }
 
+#ifdef BULLET_SMALL_MEMORY
+namespace
+{
+	enum
+	{
+		GRID_SHIFT = 10,					//quantized units per cell: 1 << 10
+		GRID_SIDE  = 65536 >> GRID_SHIFT,	//64 x 64 cells
+		GRID_QUERY_CELLS = 16,				//longer rays walk the tree
+		GRID_QUERY_LEAVES = 96
+	};
+}
+
+void	btQuantizedBvh::buildLeafGrid()
+{
+	m_gridLeaves.clear();
+	m_gridStart.clear();
+	m_gridCells.clear();
+	if (!m_externalNodes || !m_useQuantization)
+		return;
+	for (int i = 0; i < m_curNodeIndex; i++)
+	{
+		btQuantizedBvhNode node;
+		m_externalNodes->fetchNode(i, node);
+		if (node.isLeafNode())
+			m_gridLeaves.push_back(node);
+	}
+	//count each cell's leaves, then fill; give up if 16 bits cannot index them
+	btAlignedObjectArray<int> count;
+	count.resize(GRID_SIDE * GRID_SIDE, 0);
+	int total = 0;
+	for (int i = 0; i < m_gridLeaves.size(); i++)
+	{
+		const btQuantizedBvhNode& n = m_gridLeaves[i];
+		for (int z = n.m_quantizedAabbMin[2] >> GRID_SHIFT; z <= (n.m_quantizedAabbMax[2] >> GRID_SHIFT); z++)
+			for (int x = n.m_quantizedAabbMin[0] >> GRID_SHIFT; x <= (n.m_quantizedAabbMax[0] >> GRID_SHIFT); x++)
+			{
+				count[z * GRID_SIDE + x]++;
+				total++;
+			}
+	}
+	if (m_gridLeaves.size() > 65535 || total > 65535)
+	{
+		m_gridLeaves.clear();
+		return;
+	}
+	m_gridStart.resize(GRID_SIDE * GRID_SIDE + 1, 0);
+	for (int c = 0; c < GRID_SIDE * GRID_SIDE; c++)
+	{
+		m_gridStart[c + 1] = (unsigned short)(m_gridStart[c] + count[c]);
+		count[c] = m_gridStart[c];
+	}
+	m_gridCells.resize(total, 0);
+	for (int i = 0; i < m_gridLeaves.size(); i++)
+	{
+		const btQuantizedBvhNode& n = m_gridLeaves[i];
+		for (int z = n.m_quantizedAabbMin[2] >> GRID_SHIFT; z <= (n.m_quantizedAabbMax[2] >> GRID_SHIFT); z++)
+			for (int x = n.m_quantizedAabbMin[0] >> GRID_SHIFT; x <= (n.m_quantizedAabbMax[0] >> GRID_SHIFT); x++)
+				m_gridCells[count[z * GRID_SIDE + x]++] = (unsigned short)i;
+	}
+}
+
+bool	btQuantizedBvh::walkLeafGridAgainstRay(btNodeOverlapCallback* nodeCallback, const btVector3& raySource, const btVector3& rayTarget, const btVector3& aabbMin, const btVector3& aabbMax) const
+{
+	if (!m_gridLeaves.size())
+		return false;
+
+	//the same ray setup as walkStacklessQuantizedTreeAgainstRay
+	btScalar lambda_max = 1.0;
+	btVector3 rayDirection = (rayTarget-raySource);
+	rayDirection.normalize ();
+	lambda_max = rayDirection.dot(rayTarget-raySource);
+	rayDirection[0] = rayDirection[0] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDirection[0];
+	rayDirection[1] = rayDirection[1] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDirection[1];
+	rayDirection[2] = rayDirection[2] == btScalar(0.0) ? btScalar(BT_LARGE_FLOAT) : btScalar(1.0) / rayDirection[2];
+	unsigned int sign[3] = { rayDirection[0] < 0.0, rayDirection[1] < 0.0, rayDirection[2] < 0.0};
+
+	btVector3 rayAabbMin = raySource;
+	btVector3 rayAabbMax = raySource;
+	rayAabbMin.setMin(rayTarget);
+	rayAabbMax.setMax(rayTarget);
+	rayAabbMin += aabbMin;
+	rayAabbMax += aabbMax;
+	unsigned short int queryMin[3];
+	unsigned short int queryMax[3];
+	quantizeWithClamp(queryMin,rayAabbMin,0);
+	quantizeWithClamp(queryMax,rayAabbMax,1);
+
+	const int x0 = queryMin[0] >> GRID_SHIFT, x1 = queryMax[0] >> GRID_SHIFT;
+	const int z0 = queryMin[2] >> GRID_SHIFT, z1 = queryMax[2] >> GRID_SHIFT;
+	if ((x1 - x0 + 1) * (z1 - z0 + 1) > GRID_QUERY_CELLS)
+		return false;
+
+	//the cells' leaves that overlap, merged: ascending and without repeats
+	unsigned short found[GRID_QUERY_LEAVES];
+	int num = 0;
+	for (int z = z0; z <= z1; z++)
+		for (int x = x0; x <= x1; x++)
+		{
+			const int c = z * GRID_SIDE + x;
+			for (int k = m_gridStart[c]; k < m_gridStart[c + 1]; k++)
+			{
+				const unsigned short leaf = m_gridCells[k];
+				const btQuantizedBvhNode& n = m_gridLeaves[leaf];
+				if (!testQuantizedAabbAgainstQuantizedAabb(queryMin,queryMax,n.m_quantizedAabbMin,n.m_quantizedAabbMax))
+					continue;
+				int at = num;
+				while (at > 0 && found[at - 1] > leaf)
+					at--;
+				if (at > 0 && found[at - 1] == leaf)
+					continue;
+				if (num == GRID_QUERY_LEAVES)
+					return false;		//nothing reported yet: walk the tree
+				for (int m = num; m > at; m--)
+					found[m] = found[m - 1];
+				found[at] = leaf;
+				num++;
+			}
+		}
+
+	for (int f = 0; f < num; f++)
+	{
+		const btQuantizedBvhNode& node = m_gridLeaves[found[f]];
+		btVector3 bounds[2];
+		bounds[0] = unQuantize(node.m_quantizedAabbMin);
+		bounds[1] = unQuantize(node.m_quantizedAabbMax);
+		bounds[0] -= aabbMax;
+		bounds[1] -= aabbMin;
+		btScalar param = 1.0;
+		if (!btRayAabb2 (raySource, rayDirection, sign, bounds, param, 0.0f, lambda_max))
+			continue;
+		const int first = node.getTriangleIndex();
+		const int count = node.getPartId() + 1;
+		btQuantizedBvhNode leaves[btExternalBvhNodes::BUCKET_MAX];
+		m_externalNodes->fetchBucket(first, count, leaves);
+		for (int i = 0; i < count; i++)
+		{
+			const btQuantizedBvhNode& leaf = leaves[i];
+			if (!testQuantizedAabbAgainstQuantizedAabb(queryMin,queryMax,leaf.m_quantizedAabbMin,leaf.m_quantizedAabbMax))
+				continue;
+			btVector3 leafBounds[2];
+			leafBounds[0] = unQuantize(leaf.m_quantizedAabbMin);
+			leafBounds[1] = unQuantize(leaf.m_quantizedAabbMax);
+			leafBounds[0] -= aabbMax;
+			leafBounds[1] -= aabbMin;
+			btScalar leafParam = 1.0;
+			if (btRayAabb2 (raySource, rayDirection, sign, leafBounds, leafParam, 0.0f, lambda_max))
+				nodeCallback->processNode(0, first + i);
+		}
+	}
+	return true;
+}
+#endif
+
 void	btQuantizedBvh::walkStacklessQuantizedTree(btNodeOverlapCallback* nodeCallback,unsigned short int* quantizedQueryAabbMin,unsigned short int* quantizedQueryAabbMax,int startNodeIndex,int endNodeIndex) const
 {
 	btAssert(m_useQuantization);
@@ -888,6 +1041,10 @@ void	btQuantizedBvh::reportBoxCastOverlappingNodex(btNodeOverlapCallback* nodeCa
 
 	if (m_useQuantization)
 	{
+#ifdef BULLET_SMALL_MEMORY
+		if (walkLeafGridAgainstRay(nodeCallback, raySource, rayTarget, aabbMin, aabbMax))
+			return;
+#endif
 		walkStacklessQuantizedTreeAgainstRay(nodeCallback, raySource, rayTarget, aabbMin, aabbMax, 0, m_curNodeIndex);
 	}
 	else

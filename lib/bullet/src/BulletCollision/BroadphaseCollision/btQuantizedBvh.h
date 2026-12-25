@@ -257,6 +257,21 @@ protected:
 
 #ifdef BULLET_SMALL_MEMORY
 	const btExternalBvhNodes*	m_externalNodes;
+
+	///Short rays look their leaves up in a grid over x and z instead of
+	///walking the tree from its root (buildLeafGrid). m_gridLeaves holds the
+	///tree's leaves in tree order; cell c lists, in ascending order, the
+	///leaves whose box touches it: m_gridCells[m_gridStart[c]] up to
+	///m_gridCells[m_gridStart[c + 1]].
+	btAlignedObjectArray<btQuantizedBvhNode>	m_gridLeaves;
+	btAlignedObjectArray<unsigned short>		m_gridStart;
+	btAlignedObjectArray<unsigned short>		m_gridCells;
+	bool	walkLeafGridAgainstRay(btNodeOverlapCallback* nodeCallback, const btVector3& raySource, const btVector3& rayTarget, const btVector3& aabbMin, const btVector3& aabbMax) const;
+public:
+	///Call after setExternalNodes. A grid query reports the same leaves,
+	///with the same tests, in the same order as the tree walk.
+	void	buildLeafGrid();
+protected:
 #endif
 
 	

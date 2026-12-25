@@ -193,6 +193,7 @@ btOptimizedBvh* CollisionFile::getBvh()
             btVector3(h.m_bvh_max[0], h.m_bvh_max[1], h.m_bvh_max[2]),
             btVector3(h.m_bvh_quantization[0], h.m_bvh_quantization[1],
                       h.m_bvh_quantization[2]));
+        m_bvh->buildLeafGrid();   // short rays skip the tree walk
     }
     return m_bvh;
 }   // getBvh
