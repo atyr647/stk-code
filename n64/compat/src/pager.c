@@ -59,7 +59,10 @@ uint32_t *__pager_table;      /* per block: EntryLo0 of its frame, or 0 */
 
 static uint32_t g_rom;        /* PI address of stk.paged */
 static uint32_t g_rom_size;
-static uint8_t *g_frames;
+/* The frames: STK_N64_PAGER_FRAMES allocated at start-up, and up to
+ * MAX_FRAMES while a race runs (stk_n64_pager_grow). */
+#define MAX_FRAMES (1536 * 1024 / BLOCK_SIZE)
+static uint8_t *g_frame[MAX_FRAMES];
 static uint32_t g_nframes;
 static int32_t *g_frame_block;  /* block held by each frame, -1 = free */
 static uint32_t g_next;         /* next frame to (re)use: FIFO */
@@ -159,7 +162,7 @@ static void load_block(uint32_t block)
         __pager_table[g_frame_block[f]] = 0;
         tlb_unmap((uint32_t)g_frame_block[f]);
     }
-    uint8_t *frame = g_frames + f * BLOCK_SIZE;
+    uint8_t *frame = g_frame[f];
     const uint32_t offset = block * BLOCK_SIZE;
     uint32_t size = g_rom_size - offset;
     if (size > BLOCK_SIZE)
@@ -172,6 +175,51 @@ static void load_block(uint32_t block)
     g_frame_block[f] = (int32_t)block;
     __pager_table[block] = ((PhysicalAddr(frame) >> 12) << 6) | ENTRYLO_FLAGS;
     g_faults++;
+}
+
+/* A race's code is a little more than the pool holds, so it was read from
+ * the cartridge over and over. Once a track has loaded, the memory it left
+ * free can hold more blocks: take what is there, keeping `reserve` bytes for
+ * the race itself. */
+void stk_n64_pager_grow(uint32_t reserve)
+{
+    while (g_nframes < MAX_FRAMES)
+    {
+        heap_stats_t hs;
+        sys_get_heap_stats(&hs);
+        if (hs.free < (int)(reserve + BLOCK_SIZE))
+            break;
+        uint8_t *frame = memalign(BLOCK_SIZE, BLOCK_SIZE);
+        if (!frame)
+            break;
+        g_frame[g_nframes] = frame;
+        g_frame_block[g_nframes] = -1;
+        MEMORY_BARRIER();           /* a fault may come between the lines */
+        g_nframes++;
+    }
+}
+
+/* gives the extra frames back; returns how many there were */
+uint32_t stk_n64_pager_shrink(void)
+{
+    uint32_t freed = 0;
+    while (g_nframes > STK_N64_PAGER_FRAMES)
+    {
+        disable_interrupts();
+        const uint32_t f = --g_nframes;
+        if (g_next >= g_nframes)
+            g_next = 0;
+        if (g_frame_block[f] >= 0)
+        {
+            __pager_table[g_frame_block[f]] = 0;
+            tlb_unmap((uint32_t)g_frame_block[f]);
+            g_frame_block[f] = -1;
+        }
+        enable_interrupts();
+        free(g_frame[f]);
+        freed++;
+    }
+    return freed;
 }
 
 #ifdef STK_N64_PAGER_TRACE
@@ -312,12 +360,15 @@ static void pager_init(void)
      * address, and constants were then read stale -- from whatever block
      * the frame held before -- on the builds whose heap happened to put
      * the pool there. With block-aligned frames the two views agree. */
-    g_frames = memalign(BLOCK_SIZE, g_nframes * BLOCK_SIZE);
-    assertf(((uint32_t)g_frames & (BLOCK_SIZE - 1)) == 0, "pager: pool");
-    g_frame_block = malloc(g_nframes * sizeof(int32_t));
-    assertf(__pager_table && g_frames && g_frame_block, "pager: out of memory");
+    uint8_t *pool = memalign(BLOCK_SIZE, g_nframes * BLOCK_SIZE);
+    assertf(((uint32_t)pool & (BLOCK_SIZE - 1)) == 0, "pager: pool");
+    g_frame_block = malloc(MAX_FRAMES * sizeof(int32_t));
+    assertf(__pager_table && pool && g_frame_block, "pager: out of memory");
     for (uint32_t f = 0; f < g_nframes; f++)
+    {
+        g_frame[f] = pool + f * BLOCK_SIZE;
         g_frame_block[f] = -1;
+    }
 
     tlb_init();
     g_prev_handler = register_exception_handler(pager_exception);

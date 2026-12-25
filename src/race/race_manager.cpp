@@ -16,6 +16,12 @@
 //  along with this program; if not, write to the Free Software
 //  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
+#ifdef STK_N64_PAGED
+#include <cstdint>
+// n64/compat/src/pager.c: the code pool borrows what a track leaves free
+extern "C" void stk_n64_pager_grow(uint32_t reserve);
+extern "C" uint32_t stk_n64_pager_shrink(void);
+#endif
 #include "race/race_manager.hpp"
 
 #include <iostream>
@@ -691,12 +697,18 @@ void RaceManager::startNextRace()
     // call functions which are overwritten (otherwise polymorphism
     // will fail and the results will be incorrect). Also in init() functions
     // can be called that use World::getWorld().
+#ifdef STK_N64_PAGED
+    stk_n64_pager_shrink();     // loading needs the memory
+#endif
     World::getWorld()->init();
     main_loop->renderGUI(8000);
     // Now initialise all values that need to be reset from race to race
     // Calling this here reduces code duplication in init and restartRace()
     // functions.
     World::getWorld()->reset();
+#ifdef STK_N64_PAGED
+    stk_n64_pager_grow(192 * 1024);
+#endif
 
     if (NetworkConfig::get()->isNetworking())
     {
@@ -917,6 +929,9 @@ void RaceManager::computeGPRanks()
  */
 void RaceManager::exitRace(bool delete_world)
 {
+#ifdef STK_N64_PAGED
+    stk_n64_pager_shrink();
+#endif
     // Only display the grand prix result screen if all tracks
     // were finished, and not when a race is aborted.
     MessageQueue::discardStatic();

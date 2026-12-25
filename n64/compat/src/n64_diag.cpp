@@ -92,10 +92,19 @@ static void log_stack_calls()
     debugf("\n");
 }
 
+#ifdef STK_N64_PAGED
+extern "C" uint32_t stk_n64_pager_shrink(void);     // pager.c
+#endif
+
 // Out of memory: say how much was asked for, how full the heap is, and
 // who asked, before std::bad_alloc unwinds all of that away.
 static void on_out_of_memory()
 {
+#ifdef STK_N64_PAGED
+    // the code pool gives back what it borrowed; operator new tries again
+    if (stk_n64_pager_shrink())
+        return;
+#endif
     static bool reported = false;
     if (!reported)
     {

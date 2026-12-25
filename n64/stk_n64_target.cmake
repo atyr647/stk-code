@@ -25,6 +25,9 @@ foreach(opt STK_N64_LOG_HEAP STK_N64_PROFILE)
 endforeach()
 target_link_libraries(supertuxkart stk_n64_compat)
 if(STK_N64_PAGED AND NOT SERVER_ONLY)
+    set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/race/race_manager.cpp
+        ${STK_N64_DIR}/compat/src/n64_diag.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS STK_N64_PAGED=1)
     # n64/compat/src/pager.c: the paged linker script, the long-calls
     # libstdc++, and the entry file kept out of LTO (it stays resident)
     # (the long-calls libstdc++ must come before the toolchain's lib dir,
