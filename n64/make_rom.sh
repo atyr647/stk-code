@@ -12,6 +12,9 @@
 #   N64_INST         libdragon install (default /opt/pak-n64)
 #   STK_N64_TRACKS   comma list: only these tracks go in the ROM (default all)
 #   STK_N64_KARTS    comma list: only these karts (default all)
+#   STK_N64_PHYSICS_FPS  physics steps a second in the cartridge's
+#                    stk_config.xml (default 60; 120 = stock STK, needed to
+#                    play online with desktop servers)
 #   STK_N64_SERVER   1 = the build is SERVER_ONLY: images, fonts, shaders and
 #                    audio are not loaded by such a build, so they stay out
 #
@@ -43,6 +46,13 @@ if [ "${STK_N64_SERVER:-0}" = 1 ]; then
     # to the effect mesh, end up in the collision mesh.
 fi
 rsync -a "${EXCLUDE[@]}" "$STK/data/" "$WORK/fs/data/"
+# Physics at 60 steps a second instead of 120: the console cannot keep up
+# with 120, and AI lap times over 21 tracks do not differ (n64/PORT_STATUS.md).
+if [ "${STK_N64_SERVER:-0}" != 1 ]; then
+    sed -i "s/\bfps=\"120\"/fps=\"${STK_N64_PHYSICS_FPS:-60}\"/" "$WORK/fs/data/stk_config.xml"
+    grep -q "fps=\"${STK_N64_PHYSICS_FPS:-60}\"" "$WORK/fs/data/stk_config.xml" ||
+        { echo "make_rom: could not set the physics rate in stk_config.xml"; exit 1; }
+fi
 for d in library models textures; do
     [ -d "$ASSETS/$d" ] && rsync -a "${EXCLUDE[@]}" "$ASSETS/$d/" "$WORK/fs/data/$d/"
 done
