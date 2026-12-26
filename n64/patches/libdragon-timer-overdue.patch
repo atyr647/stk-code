@@ -1,0 +1,82 @@
+diff --git a/src/timer.c b/src/timer.c
+index ff1c70cca..cccfb2069 100644
+--- a/src/timer.c
++++ b/src/timer.c
+@@ -21,6 +21,13 @@ static timer_link_t *TI_timers = NULL;
+ /** @brief Timer callback expects a context parameter */
+ #define TF_CONTEXT     0x20
+ 
++/** @brief How long after its deadline a timer still counts as due (in ticks).
++ *
++ * The counter is 32 bit, so a deadline just passed and one almost a full turn
++ * ahead look alike: the last quarter turn (about 23 seconds) means passed.
++ * Timers can be up to three quarters of a turn (about 68 seconds). */
++#define TIMER_OVERDUE  0x40000000u
++
+ /** @brief Update the compare register to match the first expiring timer. */
+ __attribute__((noinline))
+ static void timer_update_compare(timer_link_t *head, uint32_t now)
+@@ -32,6 +39,13 @@ static void timer_update_compare(timer_link_t *head, uint32_t now)
+ 		/* See how much time is left before the timer expires. Notice that
+ 		   the subtraction is also safe with overflows. */
+ 		uint32_t left = head->left - now;
++
++		/* A timer already due (it came due with interrupts disabled, and
++		   another timer is being started) must fire at once, not after the
++		   counter has gone all the way round. And never set compare so close
++		   that the counter passes it before it is written. */
++		if (now - head->left < TIMER_OVERDUE || left < TICKS_FROM_US(5))
++			left = TICKS_FROM_US(5);
+ 		if (left < smallest)
+ 			smallest = left;
+ 
+@@ -62,20 +76,17 @@ static int __proc_timers(timer_link_t * thead)
+ {
+ 	timer_link_t *head = thead;
+ 	timer_link_t *last = 0;
+-	uint32_t start = C0_COMPARE();
+ 	uint32_t now = TICKS_READ();
+ 
+ 	while (head)
+ 	{
+-		/* Consider a timer as expired if its deadline is at the
+-		 * COMPARE value (time at which the interrupt triggered) or up to 5
++		/* Consider a timer as expired if its deadline has passed or is up to 5
+ 		 * microseconds after. This 5 microseconds window is useful to cluster
+ 		 * timers that expire close to each other; eg: if the client creates
+ 		 * many timers with the same period, they will be created in a fast
+ 		 * sequence and have a little delay between each other. */
+ 		if (!(head->flags & TF_DISABLED) &&
+-			TICKS_DISTANCE(start, head->left) >= 0 &&
+-			TICKS_DISTANCE(head->left, now + TIMER_TICKS(5)) >= 0)
++			(uint32_t)(now + TICKS_FROM_US(5) - head->left) < TIMER_OVERDUE)
+ 		{
+ 			/* yes - timed out, do callback */
+ 			head->ovfl = TICKS_DISTANCE(head->left, now);
+@@ -215,7 +226,7 @@ void start_timer(timer_link_t *timer, int ticks, int flags, timer_callback1_t ca
+ 	{
+ 		disable_interrupts();
+ 
+-		uint32_t now = TICKS_READ();
++	uint32_t now = TICKS_READ();
+ 		timer->left = now + (int32_t)ticks;
+ 		timer->set = ticks;
+ 		timer->flags = flags;
+@@ -241,7 +252,7 @@ void start_timer_context(timer_link_t *timer, int ticks, int flags, timer_callba
+ 	{
+ 		disable_interrupts();
+ 
+-		uint32_t now = TICKS_READ();
++	uint32_t now = TICKS_READ();
+ 		timer->left = now + (int32_t)ticks;
+ 		timer->set = ticks;
+ 		timer->flags = flags | TF_CONTEXT;
+@@ -266,7 +277,7 @@ void restart_timer(timer_link_t *timer)
+ 	{
+ 		disable_interrupts();
+ 
+-		uint32_t now = TICKS_READ();
++	uint32_t now = TICKS_READ();
+ 		timer->left = now + (int32_t)timer->set;
+ 		timer->flags &= ~TF_DISABLED;
+ 

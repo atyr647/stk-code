@@ -236,7 +236,10 @@ uint32_t __stk_n64_ticks_until(const struct timespec *abs)
                  __stk_n64_realtime_us();
     if (us <= 0) return 0;
     uint64_t t = TICKS_FROM_US((uint64_t)us);
-    return t > 0xFFFFFFF0u ? 0xFFFFFFF0u : (uint32_t)t;
+    /* at most half the counter's turn (45 s): libdragon's timers take a
+     * deadline further ahead than 68 s as already passed. A longer wait
+     * returns early, as a condition variable may */
+    return t > 0x7FFFFFFFu ? 0x7FFFFFFFu : (uint32_t)t;
 }
 
 /* POSIX sleeps (libstdc++'s this_thread::sleep_for, STK's StkTime::sleep).
