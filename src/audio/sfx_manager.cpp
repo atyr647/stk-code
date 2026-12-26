@@ -469,7 +469,14 @@ void SFXManager::mainLoop(void *obj)
             // Wait some time to let other threads run, then queue an
             // update event to keep music playing.
             uint64_t t = StkTime::getMonoTimeMs();
+#ifdef N64
+            // Waking every millisecond cost about 8% of a race. The mixer is
+            // fed by the main thread and music streams by itself, so this
+            // loop only tracks playing sounds: 50 times a second is plenty.
+            StkTime::sleep(20);
+#else
             StkTime::sleep(1);
+#endif
             t = StkTime::getMonoTimeMs() - t;
             me->queue(SFX_UPDATE, (SFXBase*)NULL, float(t / 1000.0));
         }

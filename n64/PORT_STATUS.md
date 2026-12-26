@@ -220,6 +220,25 @@ of 16. It froze Zen Garden at the race start (the code pool leaves only
 192 KB free, and the sound mixer ran out), and showed no frame-rate gain
 that the 10 s counts could resolve.
 
+**Small wins found by sampling** (where the program counter is, about 500
+times a second, over a whole race):
+
+- The sound thread woke every millisecond; it now wakes every 20 ms. Sleep
+  and timer overhead, command allocation and status checks went with it.
+- Texture lookup no longer searches the whole list for "no texture".
+- Vertex colours are converted a word at a time.
+- HUD text outlines are baked, at most two 64x64 pages (32 KB), race only.
+
+Frames per 10 s, before and after: Snow Peak 25-27 to 32-34, Lighthouse
+14-15 to 14-18, Zen Garden 13-15 to 14-18. Cartridge reads rose a little on
+Zen Garden (about 1,000 per 10 s).
+
+**Open: one freeze** at race start in 12 starts with the 20 ms sleep, cause
+unknown (no exception; the log just stops). Revert that commit first if it
+happens again. libdragon's timers, which `kthread_sleep` uses, can lose a
+repeating timer that falls behind (seen with the sampler): a suspect, not
+shown to be the cause.
+
 **Code cache: random replacement.** The pool used to throw out its oldest
 block. A race frame's code runs in much the same order every time, so a
 little too much code meant re-reading it constantly. Picking a random block
