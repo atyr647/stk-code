@@ -13,7 +13,7 @@
  *   - A TLB refill for a block already in a frame is handled in the refill
  *     vector itself (pager_refill.S): a table lookup and tlbwr.
  *   - Otherwise libdragon's exception path calls pager_exception(), which
- *     reads the block from ROM into a frame (the oldest one when the pool is
+ *     reads the block from ROM into a frame (a random one when the pool is
  *     full, unmapping the block it held), then maps it.
  *
  * What may not be paged: anything that can run with EXL set (exception and
@@ -59,13 +59,13 @@ uint32_t *__pager_table;      /* per block: EntryLo0 of its frame, or 0 */
 
 static uint32_t g_rom;        /* PI address of stk.paged */
 static uint32_t g_rom_size;
+static uint32_t g_seed = 0x2545F491;
 /* The frames: STK_N64_PAGER_FRAMES allocated at start-up, and up to
  * MAX_FRAMES while a race runs (stk_n64_pager_grow). */
 #define MAX_FRAMES (1536 * 1024 / BLOCK_SIZE)
 static uint8_t *g_frame[MAX_FRAMES];
 static uint32_t g_nframes;
 static int32_t *g_frame_block;  /* block held by each frame, -1 = free */
-static uint32_t g_next;         /* next frame to (re)use: FIFO */
 static uint32_t g_faults;
 static uint64_t g_fault_ticks;
 
@@ -155,8 +155,20 @@ static void rom_read(void *dst, uint32_t pi, uint32_t size)
 /* --------------------------------------------------------------- faults -- */
 static void load_block(uint32_t block)
 {
-    const uint32_t f = g_next;
-    g_next = (g_next + 1) % g_nframes;
+    /* An empty frame if there is one, else a random one, not the oldest: a
+     * race frame's code is used in much the same order every time, and when
+     * it is a little more than the pool, throwing out the oldest block tends
+     * to throw out the one needed next. */
+    uint32_t f = 0;
+    while (f < g_nframes && g_frame_block[f] >= 0)
+        f++;
+    if (f == g_nframes)
+    {
+        g_seed ^= g_seed << 13;     /* xorshift32 */
+        g_seed ^= g_seed >> 17;
+        g_seed ^= g_seed << 5;
+        f = g_seed % g_nframes;
+    }
     if (g_frame_block[f] >= 0)
     {
         __pager_table[g_frame_block[f]] = 0;
@@ -207,8 +219,6 @@ uint32_t stk_n64_pager_shrink(void)
     {
         disable_interrupts();
         const uint32_t f = --g_nframes;
-        if (g_next >= g_nframes)
-            g_next = 0;
         if (g_frame_block[f] >= 0)
         {
             __pager_table[g_frame_block[f]] = 0;

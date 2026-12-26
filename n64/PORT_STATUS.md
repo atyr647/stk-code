@@ -220,6 +220,15 @@ of 16. It froze Zen Garden at the race start (the code pool leaves only
 192 KB free, and the sound mixer ran out), and showed no frame-rate gain
 that the 10 s counts could resolve.
 
+**Code cache: random replacement.** The pool used to throw out its oldest
+block. A race frame's code runs in much the same order every time, so a
+little too much code meant re-reading it constantly. Picking a random block
+instead (Tiny3D off, reads per 10 s): Lighthouse about 750 to 130, Zen
+Garden about 600-900 (frames 11-14 to 14-15), Snow Peak none either way.
+With Tiny3D on, Snow Peak improves from about 2,100 reads to 700-1,000
+(16 frames to 20-23), still behind 25-30 with it off, and **Lighthouse and
+Zen Garden crash for lack of memory**.
+
 **Tiny3D renderer: in the tree, off by default** (`n64/build_tiny3d.sh`,
 then `-DSTK_N64_TINY3D=ON`). It draws the plain opaque meshes (about 6,300
 triangles a frame on Snow Peak, lit by the track's sun) and leaves the rest
