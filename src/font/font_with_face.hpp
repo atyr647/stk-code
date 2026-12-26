@@ -257,19 +257,6 @@ private:
     std::vector<gui::GlyphLayout> text2GlyphsWithoutShaping(
                                                        const core::stringw& t);
     // ------------------------------------------------------------------------
-#ifdef N64
-    // ------------------------------------------------------------------------
-    /** A character's black border as one picture: see getOutline. */
-    struct Outline
-    {
-        video::ITexture* m_texture;
-        core::rect<s32> m_source;
-    };
-    std::map<uint64_t, Outline> m_outlines;
-    const Outline* getOutline(const gui::GlyphLayout& glyph, int thickness,
-                              float scale);
-#endif
-    // ------------------------------------------------------------------------
 #ifndef SERVER_ONLY
     /** Override it if any outline shaping is needed to be done before
      *  rendering the glyph into bitmap.

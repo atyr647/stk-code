@@ -124,9 +124,6 @@ void FontWithFace::reset()
 {
     m_new_char_holder.clear();
     m_character_glyph_info_map.clear();
-#ifdef N64
-    m_outlines.clear();
-#endif
     for (unsigned int i = 0; i < m_spritebank->getTextureCount(); i++)
     {
         STKTexManager::getInstance()->removeTexture(
@@ -191,100 +188,6 @@ void FontWithFace::createNewGlyphPage()
         font_texture));
 #endif
 }   // createNewGlyphPage
-
-#ifdef N64
-// ----------------------------------------------------------------------------
-/** STK draws a black border by drawing the glyph 16 times, moved by 1 and 2
- *  screen pixels, before the glyph itself. That many quads cost the N64
- *  about 20 ms a frame for the race timer alone, so build the result of those
- *  16 black copies once (alpha 1 - product of (1 - alpha)) and draw that.
- *  \param thickness Largest move in screen pixels.
- *  \param scale Screen pixels per glyph texel.
- *  eturn NULL if it can't be built (draw the copies instead). */
-const FontWithFace::Outline* FontWithFace::getOutline(
-    const gui::GlyphLayout& glyph, int thickness, float scale)
-{
-#ifdef SERVER_ONLY
-    return NULL;
-#else
-    // Moves must be whole texels
-    const int texels = (int)(1.0f / scale + 0.5f);
-    if (texels < 1 || texels > 4 || fabsf(texels * scale - 1.0f) > 0.001f)
-        return NULL;
-    const uint64_t key = ((uint64_t)glyph.face_idx << 40) |
-        ((uint64_t)glyph.index << 8) | (thickness << 4) | texels;
-    auto it = m_outlines.find(key);
-    if (it != m_outlines.end())
-        return it->second.m_texture ? &it->second : NULL;
-    // Remember failures too
-    Outline& out = m_outlines[key];
-    out.m_texture = NULL;
-
-    FT_Face face = m_face_ttf->getFace(glyph.face_idx);
-    if (FT_HAS_COLOR(face) ||
-        FT_Set_Pixel_Sizes(face, 0, getDPI()) != 0 ||
-        FT_Load_Glyph(face, glyph.index, FT_LOAD_DEFAULT) != 0 ||
-        shapeOutline(&face->glyph->outline) != 0 ||
-        FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0)
-        return NULL;
-    const FT_Bitmap& bits = face->glyph->bitmap;
-    if (bits.buffer == NULL || bits.pixel_mode != FT_PIXEL_MODE_GRAY)
-        return NULL;
-    // One blank screen pixel around it, so filtering at the edges of the
-    // picture reads nothing else from the glyph page
-    const int pad = (thickness + 1) * texels;
-    const int w = bits.width + 2 * pad, h = bits.rows + 2 * pad;
-    if (w + 1 > (int)glyphPageSize() || h + 1 > (int)glyphPageSize())
-        return NULL;
-
-    std::vector<uint8_t> image(w * h);
-    for (int y = 0; y < h; y++)
-    {
-        for (int x = 0; x < w; x++)
-        {
-            float clear = 1.0f;
-            for (int i = -thickness; i <= thickness; i++)
-            {
-                for (int j = -thickness; j <= thickness; j++)
-                {
-                    const int sx = x - pad - i * texels;
-                    const int sy = y - pad - j * texels;
-                    if (i == 0 || j == 0 || sx < 0 || sy < 0 ||
-                        sx >= (int)bits.width || sy >= (int)bits.rows)
-                        continue;
-                    clear *= 1.0f -
-                        bits.buffer[sy * bits.pitch + sx] / 255.0f;
-                }
-            }
-            image[y * w + x] = (uint8_t)(255.0f * (1.0f - clear) + 0.5f);
-        }
-    }
-
-    // Place it in a glyph page, like insertGlyph
-    const core::dimension2du size(w + 1, h + 1);
-    if ((m_used_width + size.Width > glyphPageSize() &&
-        m_used_height + m_current_height + size.Height > glyphPageSize()) ||
-        m_used_height + size.Height > glyphPageSize())
-        createNewGlyphPage();
-    if (m_used_width + size.Width > glyphPageSize())
-    {
-        m_used_width  = 0;
-        m_used_height += m_current_height;
-        m_current_height = 0;
-    }
-    out.m_texture = m_spritebank->getTexture(
-        m_spritebank->getTextureCount() - 1);
-    out.m_texture->updateTexture(image.data(), video::ECF_R8, w, h,
-        m_used_width, m_used_height);
-    out.m_source = core::rect<s32>(m_used_width, m_used_height,
-        m_used_width + w, m_used_height + h);
-    m_used_width += size.Width;
-    if (m_current_height < size.Height)
-        m_current_height = size.Height;
-    return &out;
-#endif
-}   // getOutline
-#endif
 
 // ----------------------------------------------------------------------------
 /** Render a glyph for a character into bitmap and save it into the glyph page.
@@ -732,9 +635,6 @@ void FontWithFace::render(const std::vector<gui::GlyphLayout>& gl,
     // Collect character locations
     const unsigned int text_size = gl.size();
     std::vector<std::pair<int, int> > indices;
-#ifdef N64
-    std::vector<unsigned> layout_of;
-#endif
     core::array<core::position2d<float>> offsets(text_size);
     std::vector<bool> fallback(text_size);
     core::array<core::position2d<float>> gld_offsets;
@@ -852,9 +752,6 @@ void FontWithFace::render(const std::vector<gui::GlyphLayout>& gl,
         }
 
         indices.emplace_back(area->spriteno, glyph_layout.flags);
-#ifdef N64
-        layout_of.push_back(i);
-#endif
         if ((glyph_layout.flags & gui::GLF_QUICK_DRAW) != 0)
         {
             offset.X += glyph_layout.x_advance * scale;
@@ -951,25 +848,6 @@ void FontWithFace::render(const std::vector<gui::GlyphLayout>& gl,
                 thin_border = true;
             int thickness = (thin_border) ? 1 : 2;
 
-#ifdef N64
-            const gui::GlyphLayout& layout = gl[layout_of[n]];
-            const Outline* outline = !fallback[n] && layout.index != 0 &&
-                border_color.getAlpha() == 255 &&
-                m_face_ttf->enabledForFont(layout.face_idx) ?
-                getOutline(layout, thickness, cur_scale) : NULL;
-            if (outline)
-            {
-                const float border = (float)(thickness + 1);
-                core::rect<float> around(
-                    offsets[n] - core::position2d<float>(border, border),
-                    core::dimension2d<float>(
-                    outline->m_source.getWidth() * cur_scale,
-                    outline->m_source.getHeight() * cur_scale));
-                FontDrawer::addOutline(outline->m_texture, around,
-                    outline->m_source, clip, border_color);
-                continue;
-            }
-#endif
             for (int x_delta = -thickness; x_delta <= thickness; x_delta++)
             {
                 for (int y_delta = -thickness; y_delta <= thickness; y_delta++)

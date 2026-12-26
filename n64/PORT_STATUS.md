@@ -210,13 +210,20 @@ Snow Peak 25, Lighthouse 14, Zen Garden 12. Since the figures of about
   collision exporter): a physics step went from 43 ms to 26 ms.
 - The code pager's pool grows into the memory a loaded track leaves free:
   Snow Peak no longer reads code from the cartridge while racing.
-- A black text border is one quad per character instead of 16 (about
-  15-25 ms a frame on Snow Peak, little visible elsewhere).
 
-Where a Snow Peak frame's drawing goes (about 270 ms before the text change):
+Tried and removed: drawing each black text border as one cached quad instead
+of 16. It froze Zen Garden at the race start (the code pool leaves only
+192 KB free, and the sound mixer ran out), and showed no frame-rate gain
+that the 10 s counts could resolve.
+
+Where a Snow Peak frame's drawing goes (about 270 ms):
 track and karts 150 ms, race overlay 56 ms (most of it text), scene update
 and registration 23 ms, transparent objects 12 ms, sky 6 ms. The 3D renderer
 is what limits speed; the sky and HUD are not.
+
+Profiling builds (`STK_N64_PROFILE`, `STK_N64_PAGER_TRACE`) do not share the
+normal build's code layout, so they read code from the cartridge far more
+often and run at about half speed. Compare frame rates on normal builds only.
 
 Measured in ares on a seeded 4-kart Lighthouse race (`n64/runs/`), headless
 (no rendering, sound or input):

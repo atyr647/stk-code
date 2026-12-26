@@ -59,11 +59,6 @@ public:
 std::unique_ptr<core::rect<s32> > g_clip;
 // ============================================================================
 std::map<video::ITexture*, std::vector<uint8_t> > g_glyphs;
-#ifdef N64
-// Outlines, drawn first
-std::map<video::ITexture*, std::vector<uint8_t> > g_outlines;
-static std::map<video::ITexture*, std::vector<uint8_t> >* g_target = &g_glyphs;
-#endif
 // ============================================================================
 bool g_batching = false;
 // ----------------------------------------------------------------------------
@@ -99,15 +94,10 @@ void FontDrawer::addGlyph(video::ITexture* texture,
     const float tex_h = (float)texture->getSize().Height;
     const float tex_w = (float)texture->getSize().Width;
 
-#ifdef N64
-    auto& glyphs = *g_target;
-#else
-    auto& glyphs = g_glyphs;
-#endif
-    if (glyphs.find(texture) == glyphs.end())
+    if (g_glyphs.find(texture) == g_glyphs.end())
         texture->grab();
 
-    auto& glyph_data = glyphs[texture];
+    auto& glyph_data = g_glyphs[texture];
     size_t stride = sizeof(video::S3DVertex);
     if (CVS->isGLSL())
         stride -= 16;
@@ -149,20 +139,6 @@ void FontDrawer::addGlyph(video::ITexture* texture,
     copy_glyph(glyph, glyph_ptr + stride * 3);
 }   // addGlyph
 
-#ifdef N64
-// ----------------------------------------------------------------------------
-void FontDrawer::addOutline(video::ITexture* texture,
-                            const core::rect<float>& dest_rect,
-                            const core::rect<s32>& source_rect,
-                            const core::rect<s32>* clip_rect,
-                            const video::SColor& color)
-{
-    g_target = &g_outlines;
-    addGlyph(texture, dest_rect, source_rect, clip_rect, color);
-    g_target = &g_glyphs;
-}   // addOutline
-#endif
-
 // ----------------------------------------------------------------------------
 void FontDrawer::draw()
 {
@@ -176,11 +152,6 @@ void FontDrawer::draw()
             it->first->drop();
             it = g_glyphs.erase(it);
         }
-#ifdef N64
-        for (auto& outline : g_outlines)
-            outline.first->drop();
-        g_outlines.clear();
-#endif
         return;
     }
 
@@ -199,14 +170,7 @@ void FontDrawer::draw()
     else
         irr_driver->getVideoDriver()->disableScissorTest();
 
-#ifdef N64
-    std::map<video::ITexture*, std::vector<uint8_t> >* passes[] =
-        { &g_outlines, &g_glyphs };
-    for (auto* pass : passes)
-    for (auto& glyph : *pass)
-#else
     for (auto& glyph : g_glyphs)
-#endif
     {
         std::vector<uint16_t> indices;
         std::vector<uint32_t> indices_32;
@@ -303,11 +267,6 @@ void FontDrawer::draw()
         it->first->drop();
         it = g_glyphs.erase(it);
     }
-#ifdef N64
-    for (auto& outline : g_outlines)
-        outline.first->drop();
-    g_outlines.clear();
-#endif
 }   // draw
 
 #endif
