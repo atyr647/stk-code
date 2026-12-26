@@ -1867,7 +1867,9 @@ bool COpenGLDriver::drawMeshBufferT3D(const scene::IMeshBuffer* mb,
 
 	if (sun)
 	{
-		if (m.ColorMaterial != ECM_DIFFUSE || e[0] + e[1] + e[2] > 0.0f)
+		if ((m.ColorMaterial != ECM_DIFFUSE &&
+			m.ColorMaterial != ECM_DIFFUSE_AND_AMBIENT) ||
+			e[0] + e[1] + e[2] > 0.0f)
 			return false;
 		const core::vector3df dir = core::vector3df(-sun->Direction.X,
 			-sun->Direction.Y, -sun->Direction.Z).normalize();
@@ -1923,6 +1925,20 @@ void COpenGLDriver::drawMeshBuffer(const scene::IMeshBuffer* mb)
 		mb->getIndexType() != EIT_16BIT ||
 		mb->getHardwareMappingHint_Vertex() != scene::EHM_NEVER)
 	{
+#ifdef STK_N64_TINY3D
+		// meshes not split into runs (karts, items): the whole buffer
+		const u32 nt = mb->getIndexCount() / 3;
+		if (mb->getPrimitiveType() == scene::EPT_TRIANGLES &&
+			mb->getIndexType() == EIT_16BIT && nt > 0 &&
+			nt <= 256 * N64_CULL_RUN)
+		{
+			core::array<u32> all;
+			for (u32 r = 0; r * N64_CULL_RUN < nt; r++)
+				all.push_back(r);
+			if (drawMeshBufferT3D(mb, all, nt))
+				return;
+		}
+#endif
 		CNullDriver::drawMeshBuffer(mb);
 		return;
 	}
