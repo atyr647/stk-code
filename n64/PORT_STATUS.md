@@ -208,6 +208,10 @@ Snow Peak 25, Lighthouse 14, Zen Garden 12. Since the figures of about
   average, in no consistent direction. Not yet judged by a person playing.
 - Short collision rays use a grid over the track (same hits, checked by the
   collision exporter): a physics step went from 43 ms to 26 ms.
+- Road triangles the kart body cannot reach skip the contact test
+  (`btConvexConcaveCollisionAlgorithm.cpp`): the physics part of a step went
+  from 27 to 23.5 ms on Snow Peak. Checked headless on 3 tracks: 82-90% of
+  220,000 triangle tests skipped, none of which would have added a contact.
 - The code pager's pool grows into the memory a loaded track leaves free:
   Snow Peak no longer reads code from the cartridge while racing.
 

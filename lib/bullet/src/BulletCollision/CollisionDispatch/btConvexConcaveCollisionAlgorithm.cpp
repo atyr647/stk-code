@@ -85,6 +85,37 @@ void btConvexTriangleCallback::processTriangle(btVector3* triangle,int partId, i
 
 	//aabb filter is already applied!	
 
+#if defined(N64) || defined(STK_TRIANGLE_REJECT)
+	// STK: a triangle's bounding box overlaps the kart's long before the two
+	// can touch (the road under a kart), and the contact test below is by far
+	// the dearest part of a physics step. If the whole convex shape is farther
+	// from the triangle's plane than any contact can be, that test cannot add
+	// a point: skip it.
+	if (m_convexBody->getCollisionShape()->isConvex())
+	{
+		const btConvexShape* convex = static_cast<const btConvexShape*>(m_convexBody->getCollisionShape());
+		btVector3 n = (triangle[1]-triangle[0]).cross(triangle[2]-triangle[0]);
+		const btScalar len2 = n.length2();
+		if (len2 > SIMD_EPSILON)
+		{
+			n /= btSqrt(len2);
+			const btTransform tr = m_triBody->getWorldTransform().inverse() * m_convexBody->getWorldTransform();
+			// both margins and the manifold's distance, and as much again
+			// to spare for rounding
+			const btScalar reach = btScalar(2.) * (m_collisionMarginTriangle +
+				convex->getMargin() + m_manifoldPtr->getContactBreakingThreshold());
+			// the shape's nearest point to the plane from the front...
+			const btVector3 below = tr(convex->localGetSupportingVertex((-n) * tr.getBasis()));
+			if (n.dot(below - triangle[0]) > reach)
+				return;
+			// ...and from behind
+			const btVector3 above = tr(convex->localGetSupportingVertex(n * tr.getBasis()));
+			if (n.dot(above - triangle[0]) < -reach)
+				return;
+		}
+	}
+#endif
+
 	btCollisionAlgorithmConstructionInfo ci;
 	ci.m_dispatcher1 = m_dispatcher;
 
