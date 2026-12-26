@@ -233,14 +233,14 @@ Frames per 10 s, before and after: Snow Peak 25-27 to 32-34, Lighthouse
 14-15 to 14-18, Zen Garden 13-15 to 14-18. Cartridge reads rose a little on
 Zen Garden (about 1,000 per 10 s).
 
-**Open: a freeze while loading a race**, roughly 1 start in 8 in ares. When
-captured, every thread was blocked and the main thread was waiting in
-libdragon's cartridge read queue (`dma.c`) for a completion that never came.
-The pager's own guard against swallowing that interrupt is in place, so the
-way it is lost is not known. Not yet seen on hardware (nothing has been run
-there). To investigate: from a VI handler, when the idle thread is current,
-print `pi_state`, the queue indices, `PI_STATUS`, `MI_INTERRUPT` and each
-thread's saved stack (addresses from `nm`).
+**Fixed: freeze while loading a race.** libdragon can collect a finished
+cartridge read in its interrupt handler or by polling, and only the handler
+woke the threads waiting for it. When the sound mixer's thread polled away
+the completion of a file read the main thread slept on, the game stopped for
+good (`patches/libdragon-dma-lost-wakeup.patch`; `experiments/dma` forces it
+and fails without the patch). After the patch, 48 of 48 race starts (16 each
+on three tracks, in ares) reached a running race. These stop a few seconds
+in: they do not test long play, and nothing has run on hardware.
 
 Fixed while looking for it:
 
@@ -253,7 +253,8 @@ Fixed while looking for it:
   crashed one emulator and looked like a freeze.
 
 **Open: Zen Garden sound memory.** About 226 KB of RAM is free in that race,
-and 2 of 4 starts ran out when the mixer allocated a channel's buffer.
+and 2 of 4 driven 30 s races ran out when the mixer allocated a channel's
+buffer.
 
 **Code cache: random replacement.** The pool used to throw out its oldest
 block. A race frame's code runs in much the same order every time, so a
