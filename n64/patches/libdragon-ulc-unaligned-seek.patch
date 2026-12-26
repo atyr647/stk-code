@@ -1,0 +1,35 @@
+diff --git a/src/audio/wav64_ulc.c b/src/audio/wav64_ulc.c
+index 8d65f22f6..cb697f95d 100644
+--- a/src/audio/wav64_ulc.c
++++ b/src/audio/wav64_ulc.c
+@@ -504,6 +504,22 @@ static void waveform_ulc_read(void *ctx, samplebuffer_t *sbuf, int wpos, int wle
+ 
+     bool clear_lap = false;
+     int preroll_blocks = 0;
++
++    /* The stream can only be entered at a block boundary, but the mixer may
++       ask for any position: it drops its buffer and resumes "from here" when
++       a playing channel's loop setting changes. Start the buffer at the
++       block's beginning instead; the extra samples are simply not played. */
++    if (seeking && wpos % ULC_BLOCK_SIZE) {
++        int skip = wpos % ULC_BLOCK_SIZE;
++        sbuf->wpos -= skip;
++        /* that block, then the rest as a normal read: one append of both
++           could be more than the sample buffer takes at once */
++        waveform_ulc_read(ctx, sbuf, wpos - skip, ULC_BLOCK_SIZE, true);
++        if (skip + wlen > ULC_BLOCK_SIZE)
++            waveform_ulc_read(ctx, sbuf, wpos - skip + ULC_BLOCK_SIZE,
++                              skip + wlen - ULC_BLOCK_SIZE, false);
++        return;
++    }
+     int blocks_len = DIVIDE_CEIL(wlen, ULC_BLOCK_SIZE);
+ 
+     int appended = blocks_len * ULC_BLOCK_SIZE;
+@@ -512,7 +528,6 @@ static void waveform_ulc_read(void *ctx, samplebuffer_t *sbuf, int wpos, int wle
+     uint8_t alignas(16) input[ext->max_block_size];
+ 
+     if (seeking) {
+-        assertf(wpos % ULC_BLOCK_SIZE == 0, "wav64: %s: unaligned ULC seek: %d", wav->wave.name, wpos);
+         state->last_sb_size = 0;
+ 
+         if (wpos == 0) {

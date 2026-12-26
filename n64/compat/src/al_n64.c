@@ -215,7 +215,14 @@ static void apply_pitch(n64_source_t *s)
 {
     const n64_buffer_t *b = buffer_of(s->buffer);
     if (s->ch >= 0 && b && b->wav)
-        mixer_ch_set_freq(s->ch, b->wav->wave.frequency * s->pitch);
+    {
+        /* the mixer asserts above its output rate, which STK's pitch range
+         * (up to 2) reaches with a 22 kHz sound */
+        float f = b->wav->wave.frequency * s->pitch;
+        if (f > OUTPUT_RATE)
+            f = OUTPUT_RATE;
+        mixer_ch_set_freq(s->ch, f);
+    }
 }
 
 static void source_play(n64_source_t *s, int index)
