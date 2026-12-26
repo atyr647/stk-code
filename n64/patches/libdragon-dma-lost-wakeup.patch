@@ -1,0 +1,15 @@
+diff --git a/src/dma.c b/src/dma.c
+index 11fba0bfe..69c1bb30e 100644
+--- a/src/dma.c
++++ b/src/dma.c
+@@ -93,6 +93,10 @@ static void pi_manual_interrupt_poll(void)
+     if (status & MI_INTERRUPT_PI) {
+         PI_regs->status = PI_CLEAR_INTERRUPT;
+         pi_interrupt();
++        // The interrupt handler will not see this completion now, so wake
++        // whoever sleeps waiting for it: another thread may have polled it.
++        // They are made ready; the next interrupt or block switches to them.
++        if (__kernel) __kcond_broadcast_isr(&__kirq_cond_pi);
+     }
+ }
+ 
