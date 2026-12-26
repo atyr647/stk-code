@@ -24,6 +24,9 @@ foreach(opt STK_N64_LOG_HEAP STK_N64_PROFILE)
     endif()
 endforeach()
 target_link_libraries(supertuxkart stk_n64_compat)
+if(STK_N64_TINY3D AND NOT SERVER_ONLY)
+    target_link_libraries(stk_n64_compat ${N64_DEPS_PREFIX}/lib/libt3d.a)
+endif()
 if(STK_N64_PAGED AND NOT SERVER_ONLY)
     set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/race/race_manager.cpp
         ${STK_N64_DIR}/compat/src/n64_diag.cpp

@@ -594,6 +594,11 @@ namespace video
 			bool	DesireToBeOn;
 		};
 		core::array<RequestedLight> RequestedLights;
+#ifdef STK_N64_TINY3D
+		SColorf N64Ambient;
+		bool drawMeshBufferT3D(const scene::IMeshBuffer* mb,
+			const core::array<u32>& runs, u32 tris);
+#endif
 
 		#ifdef _IRR_WINDOWS_API_
 			HDC HDc; // Private GDI Device Context

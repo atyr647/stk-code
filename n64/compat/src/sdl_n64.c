@@ -30,6 +30,9 @@
 
 #include "SDL.h"
 #include "pad_n64.h"
+#ifdef STK_N64_TINY3D
+#include "stk_n64_t3d.h"
+#endif
 #include "SDL_vulkan.h"
 
 /* ---------------------------------------------------------------- errors -- */
@@ -349,6 +352,9 @@ void SDL_GL_SwapWindow(SDL_Window *win)
         return;
     gl_context_end();
     audio_service();
+#ifdef STK_N64_TINY3D
+    stk_n64_t3d_frame();
+#endif
     rdpq_detach_show();
     frame_begin();
     audio_service();
@@ -1038,6 +1044,19 @@ static void n64_glCopyTexSubImage2D(GLenum target, GLint level, GLint xoff,
     n64_glTexSubImage2D(GL_TEXTURE_2D, 0, xoff, yoff, w, h, GL_RGBA,
                         GL_UNSIGNED_BYTE, rgba);
     free(rgba);
+}
+
+/* for the Tiny3D renderer: what OpenGL would draw this texture from */
+int stk_n64_texture(unsigned name, const void **sprite, unsigned short *wrap_s,
+                    unsigned short *wrap_t)
+{
+    const n64_tex_t *t = tex_find(name, 0);
+    if (!t || !t->spr)
+        return 0;
+    *sprite = t->spr;
+    *wrap_s = t->wrap_s;
+    *wrap_t = t->wrap_t;
+    return 1;
 }
 
 static void tex_wrap(GLenum target, GLenum pname, GLint value)

@@ -22,6 +22,9 @@
 extern "C" void stk_n64_pager_grow(uint32_t reserve);
 extern "C" uint32_t stk_n64_pager_shrink(void);
 #endif
+#ifdef STK_N64_TINY3D
+extern "C" void stk_n64_t3d_reset(void);
+#endif
 #include "race/race_manager.hpp"
 
 #include <iostream>
@@ -706,6 +709,9 @@ void RaceManager::startNextRace()
     // Calling this here reduces code duplication in init and restartRace()
     // functions.
     World::getWorld()->reset();
+#ifdef STK_N64_TINY3D
+    stk_n64_t3d_reset();    // takes its memory before the code pool does
+#endif
 #ifdef STK_N64_PAGED
     stk_n64_pager_grow(192 * 1024);
 #endif

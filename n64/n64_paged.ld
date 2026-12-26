@@ -47,6 +47,7 @@ SECTIONS {
         *(.boot)
         . = ALIGN(16);
         *libdragon.a:*(.text .text.* .gnu.linkonce.t.*)
+        *libt3d.a(.text .text.* .gnu.linkonce.t.*)
         *libdragonsys.a:*(.text .text.* .gnu.linkonce.t.*)
         *libc.a:*(.text .text.* .gnu.linkonce.t.*)
         *libm.a:*(.text .text.* .gnu.linkonce.t.*)
@@ -83,6 +84,7 @@ SECTIONS {
        code (below). What runs with EXL set must not touch paged memory. */
     .rodata : {
         *libdragon.a:*(.rdata .rodata .rodata.* .gnu.linkonce.r.*)
+        *libt3d.a(.rdata .rodata .rodata.* .gnu.linkonce.r.*)
         *libdragonsys.a:*(.rdata .rodata .rodata.* .gnu.linkonce.r.*)
         *libc.a:*(.rdata .rodata .rodata.* .gnu.linkonce.r.*)
         *libm.a:*(.rdata .rodata .rodata.* .gnu.linkonce.r.*)

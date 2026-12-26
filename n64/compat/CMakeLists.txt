@@ -31,6 +31,11 @@ add_library(stk_n64_compat STATIC
     src/romfs_index.c
     ${LIBSTDCXX_THREAD_SOURCES})
 add_library(stk_n64_curl STATIC src/curl_stub.c)
+if(STK_N64_TINY3D AND NOT SERVER_ONLY)
+    # in this library: n64_paged.ld keeps it, and libt3d.a, resident
+    target_sources(stk_n64_compat PRIVATE src/t3d_n64.c)
+    target_include_directories(stk_n64_compat PRIVATE ${N64_DEPS_PREFIX}/include)
+endif()
 add_library(stk_n64_mbedcrypto STATIC src/mbedtls_stub.c)
 if(STK_N64_PAGED)
     # resident code (n64_paged.ld keeps libstk_n64_compat.a out of the paged

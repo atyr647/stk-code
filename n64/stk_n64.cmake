@@ -11,6 +11,10 @@ set(N64_DEPS_PREFIX "/opt/n64deps" CACHE PATH "prefix from n64/build_n64_deps.sh
 # Before every target, so lib/* see it too: our <bits/gthr-default.h> and the
 # socket headers must win over the toolchain's.
 include_directories(BEFORE ${STK_N64_DIR}/compat/include)
+option(STK_N64_TINY3D "Draw plain opaque meshes with Tiny3D (n64/build_tiny3d.sh first)" OFF)
+if(STK_N64_TINY3D AND NOT SERVER_ONLY)
+    add_compile_definitions(STK_N64_TINY3D=1)
+endif()
 add_definitions(-D_GLIBCXX_HAS_GTHREADS=1)
 # smaller preallocated Bullet pools (lib/bullet: btDefaultCollisionConfiguration,
 # btAxisSweep3) -- 4.5 MB of manifold pool alone otherwise

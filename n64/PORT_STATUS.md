@@ -220,6 +220,19 @@ of 16. It froze Zen Garden at the race start (the code pool leaves only
 192 KB free, and the sound mixer ran out), and showed no frame-rate gain
 that the 10 s counts could resolve.
 
+**Tiny3D renderer: in the tree, off by default** (`n64/build_tiny3d.sh`,
+then `-DSTK_N64_TINY3D=ON`). It draws the plain opaque meshes (about 6,300
+triangles a frame on Snow Peak, lit by the track's sun) and leaves the rest
+to OpenGL. Picture matches except that one flat decal on a distant wall
+draws in full instead of in fragments. **It is slower for now**: 16 frames
+per 10 s on Snow Peak against 25, with about 2,100 cartridge code reads per
+10 s where there were none. Its code and 160 KB mesh cache leave the code
+pool a little short (190 frames against 192) and the code layout no longer
+fits; regenerating the layout did not converge. Next: make room (smaller
+cache, or give up the original mesh data it replaces), then refit the
+layout, then measure what the drawing itself gains. Not yet tried on
+Lighthouse or Zen Garden with the sun lighting.
+
 Where a Snow Peak frame's drawing goes (about 270 ms):
 track and karts 150 ms, race overlay 56 ms (most of it text), scene update
 and registration 23 ms, transparent objects 12 ms, sky 6 ms. The 3D renderer

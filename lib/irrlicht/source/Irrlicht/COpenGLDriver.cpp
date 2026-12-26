@@ -1790,12 +1790,127 @@ void COpenGLDriver::drawVertexPrimitiveList(const void* vertices, u32 vertexCoun
 #ifdef N64
 } } // irr::video
 #include "SViewFrustum.h"
+#ifdef STK_N64_TINY3D
+#include "stk_n64_t3d.h"
+#endif
 namespace irr { namespace video {
 // A track is one mesh of up to tens of thousands of triangles. Its triangles
 // are sorted in space when the assets are converted
 // (n64/tools/n64_mesh_order.py), and here only the runs of N64_CULL_RUN
 // triangles whose bounding box is in the view frustum are drawn.
 static const u32 N64_CULL_RUN = 32;
+
+#ifdef STK_N64_TINY3D
+extern "C" int stk_n64_texture(unsigned name, const void** sprite,
+	unsigned short* wrap_s, unsigned short* wrap_t);
+
+// Draw the runs with Tiny3D if the material is one it draws exactly as
+// OpenGL would: plain opaque, no fog, ambient light only. False: draw as
+// before.
+bool COpenGLDriver::drawMeshBufferT3D(const scene::IMeshBuffer* mb,
+	const core::array<u32>& runs, u32 tris)
+{
+	const SMaterial& m = Material;
+	if (runs.empty() || m.MaterialType != EMT_SOLID || m.FogEnable ||
+		m.Wireframe || m.PointCloud || CurrentRendertargetSize.Width > 0 ||
+		!m.TextureLayer[0].getTextureMatrix().isIdentity())
+		return false;
+	// lights: none, or the track's one directional sun
+	const SLight* sun = NULL;
+	if (m.Lighting)
+		for (u32 i = 0; i < RequestedLights.size(); i++)
+			if (RequestedLights[i].DesireToBeOn &&
+				RequestedLights[i].HardwareLightIndex != -1)
+			{
+				if (sun || RequestedLights[i].LightData.Type != ELT_DIRECTIONAL)
+					return false;
+				sun = &RequestedLights[i].LightData;
+			}
+
+	setRenderStates3DMode();	// textures bound and wrap modes set
+
+	stk_t3d_mesh mesh = {};
+	mesh.world = Matrices[ETS_WORLD].pointer();
+	mesh.view = Matrices[ETS_VIEW].pointer();
+	mesh.proj = Matrices[ETS_PROJECTION].pointer();
+	mesh.vertices = static_cast<const uint8_t*>(mb->getVertices());
+	mesh.stride = getVertexPitchFromType(mb->getVertexType());
+	mesh.changed_id = mb->getChangedID_Vertex();
+	const core::aabbox3df& box = mb->getBoundingBox();
+	mesh.box_min[0] = box.MinEdge.X;
+	mesh.box_min[1] = box.MinEdge.Y;
+	mesh.box_min[2] = box.MinEdge.Z;
+	mesh.box_max[0] = box.MaxEdge.X;
+	mesh.box_max[1] = box.MaxEdge.Y;
+	mesh.box_max[2] = box.MaxEdge.Z;
+
+	const bool from_ambient = m.ColorMaterial == ECM_AMBIENT ||
+		m.ColorMaterial == ECM_DIFFUSE_AND_AMBIENT;
+	const bool from_emissive = m.ColorMaterial == ECM_EMISSIVE;
+	const SColorf emissive(m.EmissiveColor), ambient(m.AmbientColor);
+	const float light[3] = { N64Ambient.r, N64Ambient.g, N64Ambient.b };
+	const float e[3] = { emissive.r, emissive.g, emissive.b };
+	const float a[3] = { ambient.r, ambient.g, ambient.b };
+	for (int k = 0; k < 3; k++)
+	{
+		if (!m.Lighting)
+		{
+			mesh.base[k] = 0.0f;
+			mesh.scale[k] = 1.0f;
+			continue;
+		}
+		mesh.base[k] = (from_emissive ? 0.0f : e[k]) +
+			(from_ambient ? 0.0f : light[k] * a[k]);
+		mesh.scale[k] = (from_emissive ? 1.0f : 0.0f) +
+			(from_ambient ? light[k] : 0.0f);
+	}
+
+	if (sun)
+	{
+		if (m.ColorMaterial != ECM_DIFFUSE || e[0] + e[1] + e[2] > 0.0f)
+			return false;
+		const core::vector3df dir = core::vector3df(-sun->Direction.X,
+			-sun->Direction.Y, -sun->Direction.Z).normalize();
+		mesh.sun = 1;
+		for (int k = 0; k < 3; k++)
+			mesh.ambient[k] = light[k] * a[k];
+		mesh.sun_color[0] = sun->DiffuseColor.r;
+		mesh.sun_color[1] = sun->DiffuseColor.g;
+		mesh.sun_color[2] = sun->DiffuseColor.b;
+		mesh.sun_dir[0] = dir.X;
+		mesh.sun_dir[1] = dir.Y;
+		mesh.sun_dir[2] = dir.Z;
+	}
+
+	if (CurrentTexture[0] &&
+		!stk_n64_texture((unsigned)CurrentTexture[0]->getTextureHandler(),
+			&mesh.sprite, &mesh.wrap_s, &mesh.wrap_t))
+		return false;
+	if (m.BackfaceCulling)
+		mesh.flags |= STK_T3D_CULL_BACKFACE;
+	if (m.FrontfaceCulling)
+		mesh.flags |= STK_T3D_CULL_FRONTFACE;
+	if (m.ZBuffer != ECFN_NEVER)
+		mesh.flags |= STK_T3D_ZTEST;
+	if (m.ZBuffer != ECFN_NEVER && m.ZWriteEnable)
+		mesh.flags |= STK_T3D_ZWRITE;
+	if (m.TextureLayer[0].BilinearFilter || m.TextureLayer[0].TrilinearFilter)
+		mesh.flags |= STK_T3D_BILINEAR;
+
+	if (!stk_n64_t3d_begin(&mesh))
+		return false;
+	const u16* idx = mb->getIndices();
+	for (u32 i = 0; i < runs.size(); i++)
+	{
+		const u32 first = runs[i] * N64_CULL_RUN;
+		if (!stk_n64_t3d_add(idx + first * 3,
+				core::min_(tris - first, N64_CULL_RUN)))
+			return false;
+	}
+	stk_n64_t3d_draw();
+	return true;
+}
+#endif
 
 void COpenGLDriver::drawMeshBuffer(const scene::IMeshBuffer* mb)
 {
@@ -1829,6 +1944,33 @@ void COpenGLDriver::drawMeshBuffer(const scene::IMeshBuffer* mb)
 	// the frustum in the buffer's own coordinates
 	scene::SViewFrustum f(Matrices[ETS_PROJECTION] * Matrices[ETS_VIEW] *
 		Matrices[ETS_WORLD]);
+#ifdef STK_N64_TINY3D
+	// the runs in view (the loop below finds them again if this can't draw)
+	core::array<u32> t3d_runs;
+	t3d_runs.reallocate(runs);
+	for (u32 r = 0; r < runs; r++)
+	{
+		const core::aabbox3df& b = (*boxes)[r];
+		bool visible = true;
+		for (u32 p = 0; p < scene::SViewFrustum::VF_PLANE_COUNT; p++)
+		{
+			const core::plane3df& pl = f.planes[p];
+			const core::vector3df corner(
+				pl.Normal.X < 0 ? b.MaxEdge.X : b.MinEdge.X,
+				pl.Normal.Y < 0 ? b.MaxEdge.Y : b.MinEdge.Y,
+				pl.Normal.Z < 0 ? b.MaxEdge.Z : b.MinEdge.Z);
+			if (pl.Normal.dotProduct(corner) + pl.D > 0)
+			{
+				visible = false;
+				break;
+			}
+		}
+		if (visible)
+			t3d_runs.push_back(r);
+	}
+	if (drawMeshBufferT3D(mb, t3d_runs, tris))
+		return;
+#endif
 	u32 first = 0;
 	bool open = false;
 	for (u32 r = 0; r <= runs; r++)
@@ -3837,6 +3979,9 @@ u32 COpenGLDriver::getMaximalDynamicLightAmount() const
 void COpenGLDriver::setAmbientLight(const SColorf& color)
 {
 	GLfloat data[4] = {color.r, color.g, color.b, color.a};
+#ifdef STK_N64_TINY3D
+	N64Ambient = color;
+#endif
 	if (!useCoreContext)
 		glLightModelfv(GL_LIGHT_MODEL_AMBIENT, data);
 }
