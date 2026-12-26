@@ -43,6 +43,16 @@ namespace FontDrawer
                   const core::rect<s32>& source_rect,
                   const core::rect<s32>* clip_rect,
                   const video::SColor* color);
+#ifdef N64
+    // ------------------------------------------------------------------------
+    /** Like addGlyph, but drawn before every glyph added with addGlyph: for
+     *  outlines, which are in textures of their own on the N64. */
+    void addOutline(video::ITexture* texture,
+                    const core::rect<float>& dest_rect,
+                    const core::rect<s32>& source_rect,
+                    const core::rect<s32>* clip_rect,
+                    const video::SColor& color);
+#endif
     // ------------------------------------------------------------------------
     inline void addGlyph(video::ITexture* texture,
                          const core::rect<float>& dest_rect,

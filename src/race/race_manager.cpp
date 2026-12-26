@@ -40,6 +40,9 @@ extern "C" void stk_n64_t3d_reset(void);
 #include "guiengine/message_queue.hpp"
 #include "input/device_manager.hpp"
 #include "input/input_manager.hpp"
+#ifdef N64
+#include "font/font_with_face.hpp"
+#endif
 #include "karts/abstract_kart.hpp"
 #include "karts/controller/controller.hpp"
 #include "karts/kart_properties_manager.hpp"
@@ -700,6 +703,9 @@ void RaceManager::startNextRace()
     // call functions which are overwritten (otherwise polymorphism
     // will fail and the results will be incorrect). Also in init() functions
     // can be called that use World::getWorld().
+#ifdef N64
+    FontWithFace::clearOutlines();
+#endif
 #ifdef STK_N64_PAGED
     stk_n64_pager_shrink();     // loading needs the memory
 #endif
@@ -935,6 +941,9 @@ void RaceManager::computeGPRanks()
  */
 void RaceManager::exitRace(bool delete_world)
 {
+#ifdef N64
+    FontWithFace::clearOutlines();
+#endif
 #ifdef STK_N64_PAGED
     stk_n64_pager_shrink();
 #endif

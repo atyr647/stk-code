@@ -71,6 +71,10 @@ namespace irr
 class FontWithFace : public NoCopy
 {
 public:
+#ifdef N64
+    /** Frees the HUD outline pictures; they are made again when drawn. */
+    static void clearOutlines();
+#endif
     /** A class for \ref STKTextBillboard to get font info to render billboard
      *  text. */
     class FontCharCollector
@@ -256,6 +260,20 @@ private:
     // ------------------------------------------------------------------------
     std::vector<gui::GlyphLayout> text2GlyphsWithoutShaping(
                                                        const core::stringw& t);
+    // ------------------------------------------------------------------------
+#ifdef N64
+    // ------------------------------------------------------------------------
+    /** A character's black border as one picture: see getOutline. */
+    struct Outline
+    {
+        video::ITexture* m_texture;
+        core::rect<s32> m_source;
+    };
+    static std::map<std::pair<const FontWithFace*, uint64_t>, Outline>
+        s_outlines;
+    const Outline* getOutline(const gui::GlyphLayout& glyph, int thickness,
+                              float scale);
+#endif
     // ------------------------------------------------------------------------
 #ifndef SERVER_ONLY
     /** Override it if any outline shaping is needed to be done before

@@ -2037,6 +2037,24 @@ void COpenGLDriver::getColorBuffer(const void* vertices, u32 vertexCount, E_VERT
 	ColorBuffer.set_used(vertexCount);
 	u32 i;
 
+#ifdef N64
+	// the same bytes as toOpenGLColor, one word a vertex: ARGB to RGBA on
+	// this big-endian CPU (ColorBuffer is from the heap, so aligned)
+	if (vType == EVT_STANDARD || vType == EVT_2TCOORDS)
+	{
+		const u32 stride = vType == EVT_STANDARD ?
+			sizeof(S3DVertex) : sizeof(S3DVertex2TCoords);
+		const u8* v = static_cast<const u8*>(vertices) + 24;
+		u32* out = reinterpret_cast<u32*>(ColorBuffer.pointer());
+		for (i = 0; i < vertexCount / 4; i++, v += stride)
+		{
+			const u32 c = *reinterpret_cast<const u32*>(v);
+			out[i] = (c << 8) | (c >> 24);
+		}
+		return;
+	}
+#endif
+
 	switch (vType)
 	{
 		case EVT_STANDARD:

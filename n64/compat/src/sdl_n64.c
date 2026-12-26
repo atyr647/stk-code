@@ -447,17 +447,19 @@ static n64_tex_t *tex_find(GLuint name, int create)
 {
     /* every draw looks its texture up (twice, for the wrap modes): try
      * where this name was last found before searching them all */
-    static uint16_t hint[256];
-    const unsigned h = hint[name & 255];
+    static uint16_t hint[1024];
+    if (!name)          /* untextured draws: no slot has it */
+        return NULL;
+    const unsigned h = hint[name & 1023];
     if (h < g_tex_count && g_tex[h].used && g_tex[h].name == name)
         return &g_tex[h];
     for (unsigned i = 0; i < g_tex_count; i++)
         if (g_tex[i].used && g_tex[i].name == name)
         {
-            hint[name & 255] = i;
+            hint[name & 1023] = i;
             return &g_tex[i];
         }
-    if (!create || !name)
+    if (!create)
         return NULL;
     for (unsigned i = 0; i < g_tex_count; i++)
         if (!g_tex[i].used)
