@@ -26,21 +26,15 @@ for t in Xvfb import convert; do
 done
 [ -x "$ARES" ] || { echo "ares_run: no ares at $ARES (run Pak's tools/build_ares.sh)"; exit 2; }
 
-DISP=""
-for d in $(seq 90 119); do
-    if [ -e /tmp/.X$d-lock ]; then
-        # a lock whose X server is gone (killed runs leave them) is free
-        pid=$(tr -d ' ' < /tmp/.X$d-lock 2>/dev/null)
-        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then continue; fi
-        rm -f /tmp/.X$d-lock /tmp/.X11-unix/X$d
-    fi
-    Xvfb :$d -screen 0 1280x960x24 -ac -nolisten tcp >/dev/null 2>&1 &
-    XPID=$!
-    sleep 2
-    if [ -e /tmp/.X$d-lock ]; then DISP=$d; break; fi
-    kill -9 $XPID 2>/dev/null
-done
-[ -n "$DISP" ] || { echo "ares_run: no free X display"; exit 2; }
+# -displayfd: the X server picks a free display itself. Choosing one here let two
+# runs started together share a server; the first to finish then took it away
+# from under the other's ares, which looked like a frozen ROM.
+DFILE=$(mktemp)
+Xvfb -displayfd 3 -screen 0 1280x960x24 -ac -nolisten tcp 3>"$DFILE" >/dev/null 2>&1 &
+XPID=$!
+for _ in $(seq 50); do [ -s "$DFILE" ] && break; sleep 0.2; done
+DISP=$(cat "$DFILE"); rm -f "$DFILE"
+[ -n "$DISP" ] || { kill -9 $XPID 2>/dev/null; echo "ares_run: X server did not start"; exit 2; }
 
 # stdbuf: ares prints the ROM's debug channel (IS-Viewer) on stdout, which is
 # block-buffered into a file -- a ROM that hangs would lose its last words.
