@@ -256,6 +256,28 @@ Fixed while looking for it:
 and 2 of 4 driven 30 s races ran out when the mixer allocated a channel's
 buffer.
 
+**Where drawing time goes** (ares, 4 karts, kart standing at the start, ms per
+frame; measured by switching parts off in a temporary build, so the parts are
+approximate: removing code also eases the caches):
+
+| | Lighthouse | Snow Peak |
+|---|---|---|
+| whole draw | 462 | 183 |
+| triangle submission (`glDrawElements`) | 245 | 78 |
+| per-buffer state and transforms | 65 | 26 |
+| scene traversal and other 3D | 101 | 39 |
+| HUD | 7 | 2 |
+| rest | 44 | 38 |
+
+Triangle submission is the largest cost. Not yet tried: recording unchanging
+geometry into libdragon display lists (`glNewList`), which the port does not
+use; its memory cost is unknown and Zen Garden has about 226 KB free.
+
+**Compiler level: keep `-Oz`.** `-Os` for the whole game (paged code 9.3 MB to
+12.0 MB) halved the frame rate on all three tracks: Snow Peak went from almost
+no cartridge rereads to about 6 s in every 10. `-O2` (16.2 MB) crashed with a
+null pointer at start on all three; not investigated.
+
 **Code cache: random replacement.** The pool used to throw out its oldest
 block. A race frame's code runs in much the same order every time, so a
 little too much code meant re-reading it constantly. Picking a random block
