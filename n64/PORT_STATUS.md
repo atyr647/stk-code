@@ -382,6 +382,25 @@ server is not proportional to N64 time; and the sampler must not use
 stdio or `io_write()` from its interrupt (both wait on kernel objects,
 which corrupted the scheduler and hung the race in a DMA wait).
 
+### Recorded scenery drawing (not working yet, off by default)
+
+`-DSTK_N64_LIST_BUDGET_KB=192` records unchanging mesh runs into libdragon
+display lists and replays them (`COpenGLDriver`, within that memory budget).
+Measured in ares, 4 karts, kart at the start:
+
+- Snow Peak: ran 420 s; 59 runs, 151 KB; drawing about 201 → 130 ms a frame,
+  33 → 40 frames per 10 s. Not checked for visual differences.
+- Lighthouse: memory allows only 32 runs (89 KB); no speed gain in the runs
+  that survived (548 ms a frame, 524 before).
+- Lighthouse and Zen Garden: usually stop at the start of the race, in
+  `rspq_next_buffer` (the CPU waiting on the RSP).
+
+What was ruled out for the stop: the vertex fast path patch, deleting lists.
+A longer RSP wait (200 ms → 8 s) and 8-byte aligned list starts each gave
+mixed or no results; neither is a fix. The same program can pass when run
+alone and fail every time with four emulators running, so test it with
+several copies. Cause not found.
+
 ## Platform layer (`n64/compat`)
 
 STK's code is used as is. What the N64 lacks is provided underneath it.
