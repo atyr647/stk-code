@@ -719,7 +719,7 @@ void RaceManager::startNextRace()
     stk_n64_t3d_reset();    // takes its memory before the code pool does
 #endif
 #ifdef STK_N64_PAGED
-    stk_n64_pager_grow(192 * 1024);
+    stk_n64_pager_grow(192 * 1024 + STK_N64_LIST_BUDGET);
 #endif
 
     if (NetworkConfig::get()->isNetworking())

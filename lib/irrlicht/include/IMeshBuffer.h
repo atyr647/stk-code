@@ -99,6 +99,7 @@ namespace scene
 		//! runs of triangles, to draw only the runs in view (static
 		//! buffers only, see COpenGLDriver::drawMeshBuffer). 0: none.
 		virtual core::array<core::aabbox3df>* getCullBoxes() const { return 0; }
+		virtual void** getListSlot() const { return 0; }
 #endif
 
 		//! returns position of vertex i

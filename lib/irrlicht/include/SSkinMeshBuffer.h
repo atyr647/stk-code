@@ -10,6 +10,10 @@
 #include "irrMap.h"
 #include <utility>
 
+#ifdef N64
+extern "C" void stk_n64_lists_free(void* lists);
+#endif
+
 namespace irr
 {
 namespace scene
@@ -407,6 +411,17 @@ struct SSkinMeshBuffer : public IMeshBuffer
 #ifdef N64
 	virtual core::array<core::aabbox3df>* getCullBoxes() const { return &CullBoxes; }
 	mutable core::array<core::aabbox3df> CullBoxes;
+	// recorded draws of the runs (COpenGLDriver), freed with the buffer
+	struct SN64Lists
+	{
+		void* P = 0;
+		SN64Lists() = default;
+		SN64Lists(const SN64Lists&) {}
+		SN64Lists& operator=(const SN64Lists&) { return *this; }
+		~SN64Lists() { if (P) stk_n64_lists_free(P); }
+	};
+	mutable SN64Lists Lists;
+	virtual void** getListSlot() const { return &Lists.P; }
 #endif
 
 	// hardware mapping hint

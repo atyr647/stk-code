@@ -40,6 +40,112 @@ extern bool GLContextDebugBit;
 #include "CIrrDeviceLinux.h"
 #endif
 
+#ifdef N64
+#include <n64sys.h>
+#include <debug.h>
+
+// Unchanging mesh runs are recorded once into libdragon display lists and
+// replayed: rebuilding each vertex command on the CPU every frame was half of
+// the drawing time. Recordings are kept within N64_LIST_BUDGET bytes, the
+// least recently drawn going first, and meshes that change are never recorded.
+namespace
+{
+	struct SN64Run { GLuint List; unsigned Used, Bytes; };
+	struct SN64Buffer
+	{
+		unsigned VertexID, IndexID;
+		const void* Vertices;
+		const void* Indices;
+		bool Dynamic;
+		unsigned Count;
+		SN64Run* Runs;
+		SN64Buffer* Next;
+	};
+	const unsigned N64_LIST_BUDGET = STK_N64_LIST_BUDGET;
+	const int N64_HEAP_FLOOR = 128 * 1024;
+	const unsigned N64_RECORDS_PER_FRAME = 16;
+	SN64Buffer* N64Buffers = 0;
+	unsigned N64Frame = 0, N64ListBytes = 0, N64Records = 0, N64Live = 0;
+	enum { N64_IMMEDIATE, N64_RECORD, N64_REPLAY } N64Mode = N64_IMMEDIATE;
+	GLuint N64List = 0;
+
+	void n64FreeRun(SN64Run& r)
+	{
+		if (!r.List)
+			return;
+		glDeleteLists(r.List, 1);
+		N64ListBytes -= r.Bytes;
+		N64Live--;
+		r.List = 0;
+	}
+	// drop the run drawn longest ago, unless it was drawn just now
+	bool n64Evict()
+	{
+		SN64Run* oldest = 0;
+		for (SN64Buffer* b = N64Buffers; b; b = b->Next)
+			for (unsigned i = 0; i < b->Count; i++)
+				if (b->Runs[i].List && b->Runs[i].Used + 2 < N64Frame &&
+					(!oldest || b->Runs[i].Used < oldest->Used))
+					oldest = &b->Runs[i];
+		if (!oldest)
+			return false;
+		n64FreeRun(*oldest);
+		return true;
+	}
+	bool n64CanRecord()
+	{
+		if (!N64_LIST_BUDGET || N64Records >= N64_RECORDS_PER_FRAME)
+			return false;
+		if (N64ListBytes >= N64_LIST_BUDGET)
+		{
+			n64Evict();
+			return false;       // freed once the RSP is past it
+		}
+		heap_stats_t hs;
+		sys_get_heap_stats(&hs);
+		return hs.total - hs.used > N64_HEAP_FLOOR;
+	}
+	// the recordings of this buffer, or null if it must be drawn as before
+	SN64Buffer* n64Buffer(void** slot, unsigned vid, unsigned iid,
+		const void* v, const void* idx, unsigned runs)
+	{
+		SN64Buffer* b = static_cast<SN64Buffer*>(*slot);
+		if (!b)
+		{
+			// seen once: record from the next draw, if it is unchanged
+			b = new SN64Buffer{ vid, iid, v, idx, false, runs,
+				new SN64Run[runs](), N64Buffers };
+			N64Buffers = b;
+			*slot = b;
+			return 0;
+		}
+		if (b->VertexID != vid || b->IndexID != iid || b->Vertices != v ||
+			b->Indices != idx || b->Count != runs)
+		{
+			b->Dynamic = true;      // animated: never record it
+			for (unsigned i = 0; i < b->Count; i++)
+				n64FreeRun(b->Runs[i]);
+		}
+		return b->Dynamic ? 0 : b;
+	}
+}
+
+extern "C" void stk_n64_lists_free(void* p)
+{
+	SN64Buffer* b = static_cast<SN64Buffer*>(p);
+	for (unsigned i = 0; i < b->Count; i++)
+		n64FreeRun(b->Runs[i]);
+	for (SN64Buffer** link = &N64Buffers; *link; link = &(*link)->Next)
+		if (*link == b)
+		{
+			*link = b->Next;
+			break;
+		}
+	delete[] b->Runs;
+	delete b;
+}
+#endif
+
 namespace irr
 {
 namespace video
@@ -1057,6 +1163,12 @@ void COpenGLDriver::clearBuffers(bool backBuffer, bool zBuffer, bool stencilBuff
 bool COpenGLDriver::beginScene(bool backBuffer, bool zBuffer, SColor color,
 		const SExposedVideoData& videoData, core::rect<s32>* sourceRect)
 {
+#ifdef N64
+	N64Frame++;
+	N64Records = 0;
+	if (N64Frame % 40 == 0)
+		debugf("[lists] %u runs, %u KB\n", N64Live, N64ListBytes / 1024);
+#endif
 	CNullDriver::beginScene(backBuffer, zBuffer, color, videoData, sourceRect);
 
 	switch (DeviceType)
@@ -1623,7 +1735,7 @@ void COpenGLDriver::drawVertexPrimitiveList(const void* vertices, u32 vertexCoun
 	CNullDriver::drawVertexPrimitiveList(vertices, vertexCount, indexList, primitiveCount, vType, pType, iType);
 
 #ifdef N64
-	if (!ColorBufferReady)
+	if (!ColorBufferReady && N64Mode != N64_REPLAY)
 #endif
 	if (vertices && !FeatureAvailable[IRR_ARB_vertex_array_bgra] && !FeatureAvailable[IRR_EXT_vertex_array_bgra])
 		getColorBuffer(vertices, vertexCount, vType);
@@ -1670,6 +1782,10 @@ void COpenGLDriver::drawVertexPrimitiveList(const void* vertices, u32 vertexCoun
 		else
 		{
 			// avoid passing broken pointer to OpenGL
+#ifdef N64
+			if (ColorBuffer.size() == 0)    // a replay does not read it
+				ColorBuffer.set_used(4);
+#endif
 			_IRR_DEBUG_BREAK_IF(ColorBuffer.size()==0);
 			glColorPointer(colorSize, GL_UNSIGNED_BYTE, 0, &ColorBuffer[0]);
 		}
@@ -1989,6 +2105,10 @@ void COpenGLDriver::drawMeshBuffer(const scene::IMeshBuffer* mb)
 #endif
 	u32 first = 0;
 	bool open = false;
+	void** slot = mb->getListSlot();
+	SN64Buffer* lists = slot ? n64Buffer(slot, mb->getChangedID_Vertex(),
+		mb->getChangedID_Index(), mb->getVertices(), idx, runs) : 0;
+	bool state_set = false;     // material and arrays set up for replays
 	for (u32 r = 0; r <= runs; r++)
 	{
 		bool visible = r < runs;
@@ -2010,6 +2130,11 @@ void COpenGLDriver::drawMeshBuffer(const scene::IMeshBuffer* mb)
 				}
 			}
 		}
+		SN64Run* run = visible && lists ? &lists->Runs[r] : 0;
+		if (run && !run->List && !n64CanRecord())
+			run = 0;
+		if (run)
+			visible = false;        // ends the span drawn the old way
 		if (visible && !open)
 		{
 			first = r;
@@ -2022,7 +2147,40 @@ void COpenGLDriver::drawMeshBuffer(const scene::IMeshBuffer* mb)
 				idx + first * N64_CULL_RUN * 3, end - first * N64_CULL_RUN,
 				mb->getVertexType(), scene::EPT_TRIANGLES, EIT_16BIT);
 			ColorBufferReady = true;
+			state_set = true;
 			open = false;
+		}
+		if (!run)
+			continue;
+		run->Used = N64Frame;
+		if (run->List && state_set)
+		{
+			glCallList(run->List);
+			continue;
+		}
+		const u32 count = core::min_(N64_CULL_RUN, tris - r * N64_CULL_RUN);
+		heap_stats_t before, after;
+		const bool record = !run->List;
+		if (record)
+		{
+			sys_get_heap_stats(&before);
+			run->List = glGenLists(1);
+		}
+		N64Mode = record ? N64_RECORD : N64_REPLAY;
+		N64List = run->List;
+		drawVertexPrimitiveList(mb->getVertices(), mb->getVertexCount(),
+			idx + r * N64_CULL_RUN * 3, count,
+			mb->getVertexType(), scene::EPT_TRIANGLES, EIT_16BIT);
+		N64Mode = N64_IMMEDIATE;
+		state_set = true;
+		if (record)
+		{
+			sys_get_heap_stats(&after);
+			run->Bytes = after.used > before.used ? after.used - before.used : 0;
+			N64ListBytes += run->Bytes;
+			N64Live++;
+			N64Records++;
+			ColorBufferReady = true;
 		}
 	}
 	ColorBufferReady = false;
@@ -2184,6 +2342,17 @@ void COpenGLDriver::renderArray(const void* indexList, u32 primitiveCount,
 			glDrawElements(GL_TRIANGLE_FAN, primitiveCount+2, indexSize, indexList);
 			break;
 		case scene::EPT_TRIANGLES:
+#ifdef N64
+			if (N64Mode == N64_RECORD)
+			{
+				glNewList(N64List, GL_COMPILE);
+				glDrawElements(GL_TRIANGLES, primitiveCount*3, indexSize, indexList);
+				glEndList();
+			}
+			if (N64Mode != N64_IMMEDIATE)
+				glCallList(N64List);
+			else
+#endif
 			glDrawElements(GL_TRIANGLES, primitiveCount*3, indexSize, indexList);
 			break;
 		case scene::EPT_QUAD_STRIP:

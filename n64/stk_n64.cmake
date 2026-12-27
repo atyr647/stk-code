@@ -11,6 +11,10 @@ set(N64_DEPS_PREFIX "/opt/n64deps" CACHE PATH "prefix from n64/build_n64_deps.sh
 # Before every target, so lib/* see it too: our <bits/gthr-default.h> and the
 # socket headers must win over the toolchain's.
 include_directories(BEFORE ${STK_N64_DIR}/compat/include)
+set(STK_N64_LIST_BUDGET_KB 0 CACHE STRING
+    "Memory for recorded scenery drawing (COpenGLDriver), 0 = off")
+math(EXPR stk_n64_list_bytes "${STK_N64_LIST_BUDGET_KB} * 1024")
+add_compile_definitions(STK_N64_LIST_BUDGET=${stk_n64_list_bytes})
 option(STK_N64_TINY3D "Draw plain opaque meshes with Tiny3D (n64/build_tiny3d.sh first)" OFF)
 if(STK_N64_TINY3D AND NOT SERVER_ONLY)
     add_compile_definitions(STK_N64_TINY3D=1)
