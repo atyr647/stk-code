@@ -42,7 +42,7 @@ extern bool GLContextDebugBit;
 
 #ifdef N64
 #include <n64sys.h>
-#include <debug.h>
+#include <stdio.h>
 
 // Unchanging mesh runs are recorded once into libdragon display lists and
 // replayed: rebuilding each vertex command on the CPU every frame was half of
@@ -1166,8 +1166,8 @@ bool COpenGLDriver::beginScene(bool backBuffer, bool zBuffer, SColor color,
 #ifdef N64
 	N64Frame++;
 	N64Records = 0;
-	if (N64Frame % 40 == 0)
-		debugf("[lists] %u runs, %u KB\n", N64Live, N64ListBytes / 1024);
+	if (N64_LIST_BUDGET && N64Frame % 40 == 0)
+		fprintf(stderr, "[lists] %u runs, %u KB\n", N64Live, N64ListBytes / 1024);
 #endif
 	CNullDriver::beginScene(backBuffer, zBuffer, color, videoData, sourceRect);
 
