@@ -1,0 +1,17 @@
+--- a/src/GL/rsp_pipeline.c
++++ b/src/GL/rsp_pipeline.c
+@@ -410,6 +410,14 @@
+         rspq_write_arg(&w, rsp_asm_lbu(mtx_index_reg, cmd_offset, cmd_ptr_reg));
+     }
+ 
++
++    // All VTX_LOADER_MAX_COMMANDS words (and the one after, which the 8 byte
++    // DMA also reads) are copied into IMEM and run, so none may be left
++    // unwritten. The queue buffers are cleared, but the memory of a block is
++    // not, and a recorded draw would run whatever it last held.
++    while (w.pointer < w.first + 3 + VTX_LOADER_MAX_COMMANDS)
++        rspq_write_arg(&w, 0);
++
+     rspq_write_end(&w);
+ }
+ 
