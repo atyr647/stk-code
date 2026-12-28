@@ -382,24 +382,30 @@ server is not proportional to N64 time; and the sampler must not use
 stdio or `io_write()` from its interrupt (both wait on kernel objects,
 which corrupted the scheduler and hung the race in a DMA wait).
 
-### Recorded scenery drawing (not working yet, off by default)
+### Recorded scenery drawing (works, off by default)
 
 `-DSTK_N64_LIST_BUDGET_KB=192` records unchanging mesh runs into libdragon
 display lists and replays them (`COpenGLDriver`, within that memory budget).
-Measured in ares, 4 karts, kart at the start:
 
-- Snow Peak: ran 420 s; 59 runs, 151 KB; drawing about 201 → 130 ms a frame,
-  33 → 40 frames per 10 s. Not checked for visual differences.
-- Lighthouse: memory allows only 32 runs (89 KB); no speed gain in the runs
-  that survived (548 ms a frame, 524 before).
-- Lighthouse and Zen Garden: usually stop at the start of the race, in
-  `rspq_next_buffer` (the CPU waiting on the RSP).
+The race-start stops were a libdragon bug, fixed by
+`patches/libdragon-gl-block-vtx-loader.patch`: the GL vertex loader copies 11
+instruction slots into the RSP but wrote only those it needed. Queue buffers
+are cleared, so the rest are no-ops there; display list memory is not, so a
+recorded draw ran old heap data as RSP code.
 
-What was ruled out for the stop: the vertex fast path patch, deleting lists.
-A longer RSP wait (200 ms → 8 s) and 8-byte aligned list starts each gave
-mixed or no results; neither is a fix. The same program can pass when run
-alone and fail every time with four emulators running, so test it with
-several copies. Cause not found.
+After the fix, 600 s runs in ares, 4 karts, on and off under the same load,
+no crashes:
+
+| Track | frames, off → on | draw ms/frame | recorded | note |
+|---|---|---|---|---|
+| Snow Peak | 994 → 1114 (+12%) | 162 → 145 | 59 runs, 151 KB | |
+| Zen Garden | 318 → 344 (+8%) | 497 → 485 | 59 runs, 167 KB | |
+| Lighthouse | 381 → 336 (-12%) | 481 → 549 | 33 runs, 93 KB | page faults 1.4 → 2.1 s per 10 s |
+
+Off by default because of Lighthouse: the recordings take memory the code
+pager needs. Screenshots at the start line match apart from the timer and
+moving objects. Not tested while driving far around a track, where
+recordings are evicted and re-made, or on real hardware.
 
 ## Platform layer (`n64/compat`)
 
